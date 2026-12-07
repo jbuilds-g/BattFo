@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.example.model.BatteryStatus
 import com.example.model.BatteryTelemetry
 import com.example.model.UserSettings
 
@@ -17,12 +18,16 @@ class BatteryAlertManager(private val context: Context) {
     private var hasAlertedFullCharge = false
     private var hasAlertedHighTemp = false
 
+    private var hasAlertedSlowCharge = false
+    private var hasAlertedUnusualDrain = false
+
     companion object {
         const val CHANNEL_ID = "battfo_battery_alerts"
         const val NOTIFICATION_ID_LOW = 1001
         const val NOTIFICATION_ID_FULL = 1002
         const val NOTIFICATION_ID_TEMP = 1003
         const val NOTIFICATION_ID_SLOW = 1004
+        const val NOTIFICATION_ID_DRAIN = 1005
     }
 
     init {
@@ -42,7 +47,7 @@ class BatteryAlertManager(private val context: Context) {
         }
     }
 
-    fun checkAndNotify(telemetry: BatteryTelemetry, settings: UserSettings) {
+    fun checkAndNotify(telemetry: BatteryTelemetry, settings: UserSettings, observedDurationMs: Long) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val permission = ContextCompat.checkSelfPermission(
                 context,
@@ -52,6 +57,21 @@ class BatteryAlertManager(private val context: Context) {
                 return
             }
         }
+
+        val rate = telemetry.drainRatePerHour
+        val hasRate = rate != null && observedDurationMs >= 15 * 60_000L
+        val slowCharge = settings.slowChargingAlertEnabled && hasRate && telemetry.isCharging &&
+            telemetry.percentage < 80 && rate != null && rate < 5.0
+        val unusualDrain = settings.unusualDrainAlertEnabled && hasRate && !telemetry.isPluggedIn &&
+            telemetry.status == BatteryStatus.DISCHARGING && rate != null && rate <= -15.0
+        if (slowCharge && !hasAlertedSlowCharge) {
+            sendNotification(NOTIFICATION_ID_SLOW, "Slow charging", "Battery gain has averaged under 5 percentage points per hour.")
+        }
+        if (unusualDrain && !hasAlertedUnusualDrain) {
+            sendNotification(NOTIFICATION_ID_DRAIN, "High battery drain", "Battery loss has averaged at least 15 percentage points per hour.")
+        }
+        hasAlertedSlowCharge = slowCharge
+        hasAlertedUnusualDrain = unusualDrain
 
         // Low battery alert
         if (settings.lowBatteryAlertEnabled && !telemetry.isPluggedIn) {

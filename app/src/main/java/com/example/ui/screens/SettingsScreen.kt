@@ -586,6 +586,21 @@ fun SettingsScreen(
                     )
                 }
 
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Slow charging alert")
+                        Text("Below 80% charge, alert if gain averages under 5% per hour after 15 minutes of observed charging.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(settings.slowChargingAlertEnabled, { viewModel.updateSettings(settings.copy(slowChargingAlertEnabled = it)) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Unusual drain alert")
+                        Text("Alert if discharge averages at least 15% per hour after 15 minutes unplugged.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(settings.unusualDrainAlertEnabled, { viewModel.updateSettings(settings.copy(unusualDrainAlertEnabled = it)) })
+                }
+
                 // Full/Target charge alert
                 Row(
                     modifier = Modifier.fillMaxWidth(),

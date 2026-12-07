@@ -130,7 +130,7 @@ class BatteryRepository(private val context: Context) {
         )
 
         _currentTelemetry.value = enriched
-        alertManager.checkAndNotify(enriched, settings)
+        alertManager.checkAndNotify(enriched, settings, elapsed)
 
         val now = System.currentTimeMillis()
         val percentChanged = lastSnapshotPercentage != enriched.percentage
