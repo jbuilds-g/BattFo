@@ -36,7 +36,7 @@ enum class HistoryMetric(val label: String) {
 class BatteryViewModel(application: Application) : AndroidViewModel(application) {
     val repository = (application as BattFoApplication).batteryRepository
 
-    val currentTelemetry: StateFlow<BatteryTelemetry> = repository.currentTelemetry
+    val currentTelemetry: StateFlow<BatteryTelemetry?> = repository.currentTelemetry
 
     val settings: StateFlow<UserSettings> = repository.preferences.settings
 

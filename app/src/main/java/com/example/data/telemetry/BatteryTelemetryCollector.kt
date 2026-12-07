@@ -24,24 +24,13 @@ class BatteryTelemetryCollector(private val context: Context) {
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
     /**
-     * Reads a one-shot snapshot of current battery telemetry directly from system APIs.
-     */
-    fun readCurrentTelemetry(): BatteryTelemetry {
-        val batteryIntent = context.registerReceiver(
-            null,
-            IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        )
-        return parseTelemetryFromIntent(batteryIntent)
-    }
-
-    /**
      * Android delivers the sticky battery state on registration. Only the visible UI polls for live current.
      */
     fun telemetryFlow(refreshLiveReadings: Boolean): Flow<BatteryTelemetry> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (intent != null && intent.action == Intent.ACTION_BATTERY_CHANGED) {
-                    trySend(safeParseTelemetryFromIntent(intent))
+                    safeParseTelemetryFromIntent(intent)?.let { trySend(it) }
                 }
             }
         }
@@ -61,7 +50,7 @@ class BatteryTelemetryCollector(private val context: Context) {
             while (isActive) {
                 delay(3_000L)
                 val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                trySend(safeParseTelemetryFromIntent(sticky))
+                safeParseTelemetryFromIntent(sticky)?.let { trySend(it) }
             }
         } else null
 
@@ -73,28 +62,25 @@ class BatteryTelemetryCollector(private val context: Context) {
         }
     }
 
-    private fun safeParseTelemetryFromIntent(intent: Intent?): BatteryTelemetry {
+    private fun safeParseTelemetryFromIntent(intent: Intent?): BatteryTelemetry? {
         return try {
             parseTelemetryFromIntent(intent)
         } catch (_: SecurityException) {
-            BatteryTelemetry()
+            null
         } catch (_: RuntimeException) {
-            BatteryTelemetry()
+            null
         }
     }
 
-    private fun parseTelemetryFromIntent(intent: Intent?): BatteryTelemetry {
+    private fun parseTelemetryFromIntent(intent: Intent?): BatteryTelemetry? {
         if (intent == null) {
-            return BatteryTelemetry()
+            return null
         }
 
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-        val percentage = if (level >= 0 && scale > 0) {
-            ((level.toLong() * 100) / scale).coerceIn(0L, 100L).toInt()
-        } else {
-            0
-        }
+        if (scale <= 0 || level !in 0..scale || !intent.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)) return null
+        val percentage = (level.toLong() * 100 / scale).toInt()
 
         val rawStatus = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
         val status = when (rawStatus) {
@@ -136,7 +122,7 @@ class BatteryTelemetryCollector(private val context: Context) {
         val voltageMv = if (rawVoltage > 0) rawVoltage else null
 
         val rawTemp = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
-        val temperatureC = if (rawTemp > 0) rawTemp / 10f else null
+        val temperatureC = if (intent.hasExtra(BatteryManager.EXTRA_TEMPERATURE)) rawTemp / 10f else null
 
         val technology = intent.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "Unknown"
 
@@ -147,7 +133,9 @@ class BatteryTelemetryCollector(private val context: Context) {
         var currentAverageMa: Int? = null
         var chargeCounterUah: Long? = null
         var energyCounterNwh: Long? = null
-        var cycleCount: Int? = null
+        val cycleCount = if (Build.VERSION.SDK_INT >= 34) {
+            intent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1).takeIf { it >= 0 }
+        } else null
         var chargeTimeRemainingMs: Long? = null
 
         batteryManager?.let { bm ->
@@ -172,16 +160,6 @@ class BatteryTelemetryCollector(private val context: Context) {
                 val rawEnergyCounter = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)
                 if (rawEnergyCounter > 0) {
                     energyCounterNwh = rawEnergyCounter
-                }
-            } catch (_: Throwable) {}
-
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    // BATTERY_PROPERTY_CYCLE_COUNT = 7; requires BATTERY_STATS on some OEM builds
-                    val rawCycles = bm.getIntProperty(7)
-                    if (rawCycles >= 0) {
-                        cycleCount = rawCycles
-                    }
                 }
             } catch (_: Throwable) {}
 

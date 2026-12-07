@@ -179,7 +179,6 @@ fun BattFoApp(
     modifier: Modifier = Modifier
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(BattFoDestination.DASHBOARD) }
-    val telemetry by viewModel.currentTelemetry.collectAsStateWithLifecycle()
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val showNavLabels = true

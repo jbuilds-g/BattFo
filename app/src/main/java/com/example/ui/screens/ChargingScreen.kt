@@ -56,7 +56,11 @@ fun ChargingScreen(
     viewModel: BatteryViewModel,
     modifier: Modifier = Modifier
 ) {
-    val telemetry by viewModel.currentTelemetry.collectAsStateWithLifecycle()
+    val telemetry = viewModel.currentTelemetry.collectAsStateWithLifecycle().value
+    if (telemetry == null) {
+        Text("Waiting for a battery reading", modifier = modifier.padding(16.dp))
+        return
+    }
     val sessions by viewModel.chargingSessions.collectAsStateWithLifecycle()
 
     LazyColumn(
@@ -257,11 +261,11 @@ fun ChargingScreen(
                 }
             }
 
-            if (telemetry.drainRatePerHour != null) {
+            if ((telemetry.drainRatePerHour ?: 0.0) > 0.0) {
                 item {
                     TelemetryMetricCard(
                         label = "Charging Speed",
-                        value = String.format(Locale.US, "+%.1f %%/hr", abs(telemetry.drainRatePerHour!!)),
+                        value = String.format(Locale.US, "+%.1f %%/hr", telemetry.drainRatePerHour),
                         leadingIcon = Icons.Default.Speed,
                         subtext = "Charge rate per hour",
                         isCalculated = true

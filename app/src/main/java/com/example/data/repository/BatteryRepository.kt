@@ -42,11 +42,12 @@ class BatteryRepository(private val context: Context) {
     private val alertManager = BatteryAlertManager(context)
     val preferences = SettingsPreferences(context)
 
-    private val _currentTelemetry = MutableStateFlow(runCatching { collector.readCurrentTelemetry() }.getOrDefault(BatteryTelemetry()))
-    val currentTelemetry: StateFlow<BatteryTelemetry> = _currentTelemetry.asStateFlow()
+    private val _currentTelemetry = MutableStateFlow<BatteryTelemetry?>(null)
+    val currentTelemetry: StateFlow<BatteryTelemetry?> = _currentTelemetry.asStateFlow()
 
     private var lastSnapshotTimeMs: Long = 0
     private var lastSnapshotPercentage: Int = -1
+    private var rateBaseline: BatteryTelemetry? = null
     private var lastChargingState: Boolean? = null
 
     private val visibleActivities = MutableStateFlow(0)
@@ -99,7 +100,17 @@ class BatteryRepository(private val context: Context) {
     private suspend fun processTelemetry(raw: BatteryTelemetry, observingContinuously: Boolean) {
         val settings = preferences.settings.value
         val snapshots = recentSnapshots.value
-        val ratePerHour = BatteryCalculator.calculateRatePerHourFromSnapshots(snapshots)
+        val baseline = rateBaseline
+        if (!observingContinuously || baseline == null || baseline.status != raw.status ||
+            baseline.plugType != raw.plugType || raw.timestamp <= baseline.timestamp
+        ) {
+            rateBaseline = raw
+        }
+        val start = requireNotNull(rateBaseline)
+        val elapsed = raw.timestamp - start.timestamp
+        val ratePerHour = if (elapsed >= 60_000L) {
+            (raw.percentage - start.percentage) * 3_600_000.0 / elapsed
+        } else null
         val activeRatePerHour = if (settings.enhancedRuntimeEstimation) {
             BatteryCalculator.calculateActiveDischargeRatePerHour(snapshots)
         } else {

@@ -50,7 +50,11 @@ fun DashboardScreen(
     viewModel: BatteryViewModel,
     modifier: Modifier = Modifier
 ) {
-    val telemetry by viewModel.currentTelemetry.collectAsStateWithLifecycle()
+    val telemetry = viewModel.currentTelemetry.collectAsStateWithLifecycle().value
+    if (telemetry == null) {
+        Text("Waiting for a battery reading", modifier = modifier.padding(16.dp))
+        return
+    }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val selectedRange by viewModel.selectedRange.collectAsStateWithLifecycle()
     val historySnapshots by viewModel.historySnapshots.collectAsStateWithLifecycle()
