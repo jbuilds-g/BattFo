@@ -144,7 +144,7 @@ class BatteryRepository(private val context: Context) {
 
         val snapshotDue = percentChanged || intervalPassed || !observingContinuously
         val chargingChanged = lastChargingState != enriched.isCharging
-        if (!snapshotDue && !chargingChanged) return
+        if (!snapshotDue && !chargingChanged) return@withLock
 
         database.withTransaction {
             recordSnapshot(enriched)
@@ -329,7 +329,7 @@ class BatteryRepository(private val context: Context) {
             })
         }
 
-        return JSONObject().apply {
+        JSONObject().apply {
             put("backupType", "battfo-backup")
             put("schemaVersion", 1)
             put("appName", "BattFo")
@@ -370,10 +370,10 @@ class BatteryRepository(private val context: Context) {
     }
 
     suspend fun restoreBackupJson(jsonString: String): Boolean = withContext(Dispatchers.IO) {
-        return try {
+        try {
             val root = JSONObject(jsonString)
-            if (root.optString("backupType") != "battfo-backup") return false
-            if (root.optInt("schemaVersion", -1) != 1) return false
+            if (root.optString("backupType") != "battfo-backup") return@withContext false
+            if (root.optInt("schemaVersion", -1) != 1) return@withContext false
 
             val settingsJson = root.getJSONObject("settings")
             val historyJson = root.getJSONObject("batteryHistory")
