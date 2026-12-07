@@ -246,6 +246,7 @@ fun HistoryCanvasChart(
                 // Generate path
                 val path = Path()
                 val fillPath = Path()
+                var previousX = 0f
 
                 dataPoints.forEachIndexed { index, pt ->
                     val x = if (timeSpan > 0) {
@@ -255,7 +256,13 @@ fun HistoryCanvasChart(
                     }
                     val y = chartHeight - (((pt.value - minValue) / valueRange) * chartHeight)
 
-                    if (index == 0) {
+                    val startsSegment = index == 0 || pt.timestamp - dataPoints[index - 1].timestamp > 120_000L
+                    if (startsSegment) {
+                        if (index > 0) {
+                            fillPath.lineTo(previousX, chartHeight)
+                            fillPath.close()
+                        }
+                        drawCircle(lineColor, 2.dp.toPx(), Offset(x, y))
                         path.moveTo(x, y)
                         fillPath.moveTo(x, chartHeight)
                         fillPath.lineTo(x, y)
@@ -263,6 +270,7 @@ fun HistoryCanvasChart(
                         path.lineTo(x, y)
                         fillPath.lineTo(x, y)
                     }
+                    previousX = x
                 }
 
                 // Fill area below curve
@@ -301,12 +309,12 @@ fun HistoryCanvasChart(
                         drawCircle(
                             color = surfaceColor,
                             radius = 5.dp.toPx(),
-                            center = Offset(clampedX, py)
+                            center = Offset((pt.timestamp - minTimestamp).toFloat() / timeSpan.coerceAtLeast(1L) * chartWidth, py)
                         )
                         drawCircle(
                             color = lineColor,
                             radius = 3.dp.toPx(),
-                            center = Offset(clampedX, py)
+                            center = Offset((pt.timestamp - minTimestamp).toFloat() / timeSpan.coerceAtLeast(1L) * chartWidth, py)
                         )
                     }
                 }

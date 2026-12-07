@@ -409,6 +409,13 @@ private fun ChargingSessionCard(
                 )
             }
 
+            if (session.powerSampleCount > 0 || session.avgWattage > 0.0) {
+                Text(String.format(Locale.US, "Average power: %.2f W", session.avgWattage))
+            }
+            if (session.currentSampleCount > 0 || session.avgCurrentMa > 0) {
+                Text("Average current: ${session.avgCurrentMa} mA")
+            }
+
             // Stats row
             Row(
                 modifier = Modifier.fillMaxWidth(),

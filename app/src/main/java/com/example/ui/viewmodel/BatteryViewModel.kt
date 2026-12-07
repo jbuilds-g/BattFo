@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 enum class HistoryRange(val label: String, val durationMs: Long) {
@@ -30,6 +32,7 @@ enum class HistoryMetric(val label: String) {
     PERCENTAGE("Battery %"),
     TEMPERATURE("Temperature"),
     VOLTAGE("Voltage"),
+    CURRENT("Current"),
     POWER("Power")
 }
 
@@ -49,8 +52,12 @@ class BatteryViewModel(application: Application) : AndroidViewModel(application)
     @OptIn(ExperimentalCoroutinesApi::class)
     val historySnapshots: StateFlow<List<BatterySnapshotEntity>> = _selectedRange
         .flatMapLatest { range ->
-            val cutoff = System.currentTimeMillis() - range.durationMs
-            repository.getSnapshotsSince(cutoff)
+            flow {
+                while (true) {
+                    emit(System.currentTimeMillis() - range.durationMs)
+                    delay(60_000L)
+                }
+            }.flatMapLatest(repository::getSnapshotsSince)
         }
         .stateIn(
             scope = viewModelScope,

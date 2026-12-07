@@ -71,6 +71,7 @@ fun HistoryScreen(
                     }
                 }
                 HistoryMetric.VOLTAGE -> snap.voltageMv?.toFloat()
+                HistoryMetric.CURRENT -> (snap.currentNowMa ?: snap.currentAverageMa)?.toFloat()
                 HistoryMetric.POWER -> snap.powerWatts?.toFloat()
             }
             if (value != null) ChartDataPoint(timestamp = snap.timestamp, value = value) else null
@@ -81,6 +82,7 @@ fun HistoryScreen(
         HistoryMetric.PERCENTAGE -> "%"
         HistoryMetric.TEMPERATURE -> if (settings.temperatureUnit == TemperatureUnit.FAHRENHEIT) "°F" else "°C"
         HistoryMetric.VOLTAGE -> "mV"
+        HistoryMetric.CURRENT -> "mA"
         HistoryMetric.POWER -> "W"
     }
 
@@ -232,7 +234,7 @@ fun HistoryScreen(
                         }
                         Column {
                             Text(
-                                text = "Average",
+                                text = "Sample average",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
