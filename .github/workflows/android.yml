@@ -22,7 +22,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.7.1'
-      - run: gradle :app:testDebugUnitTest :app:assembleDebugAndroidTest
+      - run: gradle :app:testDebugUnitTest
+      - name: Enable hardware acceleration for the test emulator
+        run: sudo chmod a+rw /dev/kvm
+      - name: Run Android instrumentation tests
+        uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
+        with:
+          api-level: 35
+          arch: x86_64
+          script: gradle :app:connectedDebugAndroidTest
 
   build:
     needs: test
