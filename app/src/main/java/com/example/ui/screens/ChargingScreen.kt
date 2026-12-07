@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.ChargingSessionEntity
 import com.example.data.telemetry.BatteryCalculator
-import com.example.model.PlugType
+import com.example.model.BatteryStatus
 import com.example.ui.components.BatteryVisualIndicator
 import com.example.ui.components.TelemetryMetricCard
 import com.example.ui.viewmodel.BatteryViewModel
@@ -106,13 +106,18 @@ fun ChargingScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (telemetry.isCharging) "Charging" else "Disconnected",
+                                text = when {
+                                    telemetry.isCharging -> "Charging"
+                                    telemetry.status == BatteryStatus.FULL -> "Full"
+                                    telemetry.isPluggedIn -> "Plugged in · Not charging"
+                                    else -> "Disconnected"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
 
-                            if (telemetry.isCharging && telemetry.plugType != PlugType.UNPLUGGED) {
+                            if (telemetry.isPluggedIn) {
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
@@ -183,7 +188,11 @@ fun ChargingScreen(
                         }
                     } else {
                         Text(
-                            text = "Connect a charger to monitor live charging wattage, speed, and session telemetry.",
+                            text = if (telemetry.isPluggedIn) {
+                                "Live charging metrics will appear when charging resumes."
+                            } else {
+                                "Connect a charger to see live charging metrics."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

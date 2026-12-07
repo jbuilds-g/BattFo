@@ -31,7 +31,7 @@ interface ChargingSessionDao {
     @Query("SELECT * FROM charging_sessions ORDER BY startTime DESC")
     suspend fun getAllSessionsList(): List<ChargingSessionEntity>
 
-    @Query("DELETE FROM charging_sessions WHERE startTime < :cutoffTimestamp")
+    @Query("DELETE FROM charging_sessions WHERE isCompleted = 1 AND COALESCE(endTime, startTime) < :cutoffTimestamp")
     suspend fun deleteOlderThan(cutoffTimestamp: Long): Int
 
     @Query("DELETE FROM charging_sessions")

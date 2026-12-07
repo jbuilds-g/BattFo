@@ -9,8 +9,15 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.example.BattFoApplication
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class BatteryMonitoringService : Service() {
+    private val serviceScope = CoroutineScope(Dispatchers.Main.immediate)
+    private val repository by lazy { (application as BattFoApplication).batteryRepository }
+
     override fun onCreate() {
         super.onCreate()
         createChannel()
@@ -24,10 +31,28 @@ class BatteryMonitoringService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
         startForeground(NOTIFICATION_ID, notification)
-        (application as BattFoApplication).batteryRepository
+        serviceScope.launch {
+            repository.preferences.settings.collect { settings ->
+                if (!settings.backgroundMonitoringEnabled) stopSelf()
+            }
+        }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!repository.preferences.settings.value.backgroundMonitoringEnabled) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        repository.setBackgroundMonitoringActive(true)
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        repository.setBackgroundMonitoringActive(false)
+        super.onDestroy()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun createChannel() {

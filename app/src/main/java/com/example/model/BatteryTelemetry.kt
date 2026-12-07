@@ -54,7 +54,10 @@ data class BatteryTelemetry(
     val timestamp: Long = System.currentTimeMillis()
 ) {
     val isCharging: Boolean
-        get() = status == BatteryStatus.CHARGING || status == BatteryStatus.FULL || plugType != PlugType.UNPLUGGED
+        get() = status == BatteryStatus.CHARGING
+
+    val isPluggedIn: Boolean
+        get() = plugType != PlugType.UNPLUGGED
 
     val chargeCounterMah: Long?
         get() = chargeCounterUah?.let { it / 1000 }

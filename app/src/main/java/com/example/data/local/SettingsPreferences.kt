@@ -38,7 +38,8 @@ class SettingsPreferences(context: Context) {
             highTempAlertEnabled = prefs.getBoolean("high_temp_alert", false),
             highTempThresholdC = prefs.getFloat("high_temp_thresh", 42.0f),
             slowChargingAlertEnabled = prefs.getBoolean("slow_charging_alert", false),
-            unusualDrainAlertEnabled = prefs.getBoolean("unusual_drain_alert", false)
+            unusualDrainAlertEnabled = prefs.getBoolean("unusual_drain_alert", false),
+            backgroundMonitoringEnabled = prefs.getBoolean("background_monitoring", false)
         )
     }
 
@@ -64,6 +65,7 @@ class SettingsPreferences(context: Context) {
             .putFloat("high_temp_thresh", newSettings.highTempThresholdC)
             .putBoolean("slow_charging_alert", newSettings.slowChargingAlertEnabled)
             .putBoolean("unusual_drain_alert", newSettings.unusualDrainAlertEnabled)
+            .putBoolean("background_monitoring", newSettings.backgroundMonitoringEnabled)
             .apply()
 
         _settings.value = newSettings

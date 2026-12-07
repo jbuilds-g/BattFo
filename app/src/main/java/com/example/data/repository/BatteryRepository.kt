@@ -11,17 +11,29 @@ import com.example.data.telemetry.BatteryTelemetryCollector
 import com.example.model.BatteryTelemetry
 import com.example.model.UserSettings
 import com.example.notification.BatteryAlertManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.abs
 import kotlin.math.max
 
 class BatteryRepository(private val context: Context) {
@@ -39,24 +51,51 @@ class BatteryRepository(private val context: Context) {
     private var lastSnapshotTimeMs: Long = 0
     private var lastSnapshotPercentage: Int = -1
 
+    private val visibleActivities = MutableStateFlow(0)
+    private val backgroundMonitoringActive = MutableStateFlow(false)
+    private val recentSnapshots = snapshotDao.observeRecentSnapshots(120)
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
     init {
+        scope.launch { collectTelemetry() }
         scope.launch {
-            collector.telemetryFlow().collect { rawTelemetry ->
-                processTelemetry(rawTelemetry)
+            preferences.settings.map { it.dataRetentionDays }.distinctUntilChanged().collectLatest { days ->
+                while (isActive && days > 0) {
+                    pruneAccordingToRetention(days)
+                    delay(60 * 60 * 1000L)
+                }
             }
         }
+    }
 
-        scope.launch {
-            pruneAccordingToRetention()
-        }
+    fun setActivityVisible(visible: Boolean) {
+        visibleActivities.update { count -> if (visible) count + 1 else (count - 1).coerceAtLeast(0) }
+    }
+
+    fun setBackgroundMonitoringActive(active: Boolean) {
+        backgroundMonitoringActive.value = active
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun collectTelemetry() {
+        combine(visibleActivities, backgroundMonitoringActive, preferences.settings) { activities, monitoring, settings ->
+            when {
+                activities > 0 -> 3_000L
+                monitoring && settings.backgroundMonitoringEnabled ->
+                    settings.samplingIntervalSeconds.coerceIn(30, 60) * 1000L
+                else -> null
+            }
+        }.distinctUntilChanged()
+            .flatMapLatest { interval -> if (interval == null) emptyFlow() else collector.telemetryFlow(interval) }
+            .collect { processTelemetry(it) }
     }
 
     private suspend fun processTelemetry(raw: BatteryTelemetry) {
         val settings = preferences.settings.value
-        val recentSnapshots = snapshotDao.getRecentSnapshotsList(120)
-        val ratePerHour = BatteryCalculator.calculateRatePerHourFromSnapshots(recentSnapshots)
+        val snapshots = recentSnapshots.value
+        val ratePerHour = BatteryCalculator.calculateRatePerHourFromSnapshots(snapshots)
         val activeRatePerHour = if (settings.enhancedRuntimeEstimation) {
-            BatteryCalculator.calculateActiveDischargeRatePerHour(recentSnapshots)
+            BatteryCalculator.calculateActiveDischargeRatePerHour(snapshots)
         } else {
             null
         }
@@ -80,13 +119,14 @@ class BatteryRepository(private val context: Context) {
         val percentChanged = lastSnapshotPercentage != enriched.percentage
         val intervalPassed = (now - lastSnapshotTimeMs) >= 60_000L
 
+        database.withTransaction {
+            if (percentChanged || intervalPassed) recordSnapshot(enriched)
+            handleChargingSessionTracking(enriched, now)
+        }
         if (percentChanged || intervalPassed) {
-            recordSnapshot(enriched)
             lastSnapshotTimeMs = now
             lastSnapshotPercentage = enriched.percentage
         }
-
-        handleChargingSessionTracking(enriched)
     }
 
     private suspend fun recordSnapshot(telemetry: BatteryTelemetry) {
@@ -105,60 +145,60 @@ class BatteryRepository(private val context: Context) {
         snapshotDao.insert(entity)
     }
 
-    private suspend fun handleChargingSessionTracking(telemetry: BatteryTelemetry) {
-        val activeSession = sessionDao.getActiveSession()
+    private suspend fun handleChargingSessionTracking(telemetry: BatteryTelemetry, now: Long) {
+        val previous = sessionDao.getActiveSession()
+        val activeSession = previous?.takeIf { session ->
+            session.lastSampleTime?.let { now - it in 0L..120_000L } == true
+        }
+        if (previous != null && activeSession == null) {
+            sessionDao.update(previous.copy(
+                endTime = previous.lastSampleTime ?: recentSnapshots.value.firstOrNull {
+                    it.timestamp >= previous.startTime && it.status == "CHARGING"
+                }?.timestamp ?: previous.startTime,
+                isCompleted = true
+            ))
+        }
 
         if (telemetry.isCharging) {
-            val currentMa = telemetry.currentNowMa?.let { abs(it) } ?: 0
-            val wattage = telemetry.powerWatts ?: 0.0
-            val temp = telemetry.temperatureC ?: 0f
-
+            val session = activeSession ?: ChargingSessionEntity(
+                startTime = now,
+                startPercentage = telemetry.percentage,
+                endPercentage = telemetry.percentage,
+                plugType = telemetry.plugType.name
+            )
+            val current = (telemetry.currentNowMa ?: telemetry.currentAverageMa)?.takeIf { it >= 0 }
+            val power = when (current) {
+                null -> null
+                0 -> telemetry.voltageMv?.let { 0.0 }
+                else -> BatteryCalculator.calculatePowerWatts(telemetry.voltageMv, current)
+            }
+            val currentCount = session.currentSampleCount + if (current != null) 1 else 0
+            val currentTotal = session.currentTotalMa + (current ?: 0)
+            val powerCount = session.powerSampleCount + if (power != null) 1 else 0
+            val powerTotal = session.powerTotalWatts + (power ?: 0.0)
+            val updatedSession = session.copy(
+                endPercentage = telemetry.percentage,
+                peakCurrentMa = max(session.peakCurrentMa, current ?: 0),
+                avgCurrentMa = if (currentCount > 0) (currentTotal / currentCount).toInt() else session.avgCurrentMa,
+                peakWattage = max(session.peakWattage, power ?: 0.0),
+                avgWattage = if (powerCount > 0) powerTotal / powerCount else session.avgWattage,
+                maxTemperatureC = telemetry.temperatureC?.let { max(session.maxTemperatureC, it) }
+                    ?: session.maxTemperatureC,
+                currentSampleCount = currentCount,
+                currentTotalMa = currentTotal,
+                powerSampleCount = powerCount,
+                powerTotalWatts = powerTotal,
+                lastSampleTime = now
+            )
             if (activeSession == null) {
-                val newSession = ChargingSessionEntity(
-                    startTime = System.currentTimeMillis(),
-                    startPercentage = telemetry.percentage,
-                    endPercentage = telemetry.percentage,
-                    plugType = telemetry.plugType.name,
-                    peakCurrentMa = currentMa,
-                    avgCurrentMa = currentMa,
-                    peakWattage = wattage,
-                    avgWattage = wattage,
-                    maxTemperatureC = temp,
-                    isCompleted = false
-                )
-                sessionDao.insert(newSession)
-            } else {
-                val updatedPeakCurrent = max(activeSession.peakCurrentMa, currentMa)
-                val updatedAvgCurrent = if (activeSession.avgCurrentMa > 0 && currentMa > 0) {
-                    (activeSession.avgCurrentMa + currentMa) / 2
-                } else {
-                    max(activeSession.avgCurrentMa, currentMa)
-                }
-
-                val updatedPeakWattage = max(activeSession.peakWattage, wattage)
-                val updatedAvgWattage = if (activeSession.avgWattage > 0.0 && wattage > 0.0) {
-                    (activeSession.avgWattage + wattage) / 2.0
-                } else {
-                    max(activeSession.avgWattage, wattage)
-                }
-
-                val updatedMaxTemp = max(activeSession.maxTemperatureC, temp)
-
-                sessionDao.update(
-                    activeSession.copy(
-                        endPercentage = telemetry.percentage,
-                        peakCurrentMa = updatedPeakCurrent,
-                        avgCurrentMa = updatedAvgCurrent,
-                        peakWattage = updatedPeakWattage,
-                        avgWattage = updatedAvgWattage,
-                        maxTemperatureC = updatedMaxTemp
-                    )
-                )
+                sessionDao.insert(updatedSession)
+            } else if (updatedSession != activeSession) {
+                sessionDao.update(updatedSession)
             }
         } else if (activeSession != null) {
             sessionDao.update(
                 activeSession.copy(
-                    endTime = System.currentTimeMillis(),
+                    endTime = now,
                     endPercentage = telemetry.percentage,
                     isCompleted = true
                 )
@@ -172,23 +212,25 @@ class BatteryRepository(private val context: Context) {
     fun getAllChargingSessions(): Flow<List<ChargingSessionEntity>> =
         sessionDao.getAllSessions()
 
-    suspend fun pruneAccordingToRetention() {
-        val days = preferences.settings.value.dataRetentionDays
-        if (days > 0) {
-            val cutoff = System.currentTimeMillis() - (days * 24L * 60L * 60L * 1000L)
+    private suspend fun pruneAccordingToRetention(days: Int) {
+        val cutoff = System.currentTimeMillis() - (days * 24L * 60L * 60L * 1000L)
+        database.withTransaction {
             snapshotDao.deleteOlderThan(cutoff)
             sessionDao.deleteOlderThan(cutoff)
         }
     }
 
     suspend fun clearAllHistory() {
-        snapshotDao.deleteAll()
-        sessionDao.deleteAll()
+        database.withTransaction {
+            snapshotDao.deleteAll()
+            sessionDao.deleteAll()
+        }
     }
 
     suspend fun createBackupJson(): String {
-        val snapshots = snapshotDao.getAllSnapshotsList()
-        val sessions = sessionDao.getAllSessionsList()
+        val (snapshots, sessions) = database.withTransaction {
+            snapshotDao.getAllSnapshotsList() to sessionDao.getAllSessionsList()
+        }
         val currentSettings = preferences.settings.value
 
         val settingsJson = JSONObject().apply {
@@ -208,6 +250,7 @@ class BatteryRepository(private val context: Context) {
             put("highTempThresholdC", currentSettings.highTempThresholdC.toDouble())
             put("slowChargingAlertEnabled", currentSettings.slowChargingAlertEnabled)
             put("unusualDrainAlertEnabled", currentSettings.unusualDrainAlertEnabled)
+            put("backgroundMonitoringEnabled", currentSettings.backgroundMonitoringEnabled)
         }
 
         val snapshotArray = JSONArray()
@@ -240,6 +283,11 @@ class BatteryRepository(private val context: Context) {
                 put("avgWattage", session.avgWattage)
                 put("maxTemperatureC", session.maxTemperatureC.toDouble())
                 put("isCompleted", session.isCompleted)
+                put("currentSampleCount", session.currentSampleCount)
+                put("currentTotalMa", session.currentTotalMa)
+                put("powerSampleCount", session.powerSampleCount)
+                put("powerTotalWatts", session.powerTotalWatts)
+                put("lastSampleTime", session.lastSampleTime ?: JSONObject.NULL)
             })
         }
 
@@ -265,8 +313,8 @@ class BatteryRepository(private val context: Context) {
 
             val settingsJson = root.getJSONObject("settings")
             val historyJson = root.getJSONObject("batteryHistory")
-            val snapshotArray = historyJson.optJSONArray("snapshots") ?: JSONArray()
-            val sessionArray = historyJson.optJSONArray("chargingSessions") ?: JSONArray()
+            val snapshotArray = historyJson.getJSONArray("snapshots")
+            val sessionArray = historyJson.getJSONArray("chargingSessions")
 
             val themeMode = runCatching {
                 com.example.model.ThemeMode.valueOf(
@@ -296,7 +344,8 @@ class BatteryRepository(private val context: Context) {
                 highTempAlertEnabled = settingsJson.optBoolean("highTempAlertEnabled", false),
                 highTempThresholdC = settingsJson.optDouble("highTempThresholdC", 42.0).toFloat(),
                 slowChargingAlertEnabled = settingsJson.optBoolean("slowChargingAlertEnabled", false),
-                unusualDrainAlertEnabled = settingsJson.optBoolean("unusualDrainAlertEnabled", false)
+                unusualDrainAlertEnabled = settingsJson.optBoolean("unusualDrainAlertEnabled", false),
+                backgroundMonitoringEnabled = settingsJson.optBoolean("backgroundMonitoringEnabled", false)
             )
 
             val restoredSnapshots = buildList {
@@ -305,7 +354,7 @@ class BatteryRepository(private val context: Context) {
                     add(
                         BatterySnapshotEntity(
                             timestamp = obj.getLong("timestamp"),
-                            percentage = obj.getInt("percentage"),
+                            percentage = obj.getInt("percentage").also { require(it in 0..100) },
                             status = obj.optString("status", "UNKNOWN"),
                             plugType = obj.optString("plugType", "UNPLUGGED"),
                             voltageMv = if (obj.isNull("voltageMv")) null else obj.getInt("voltageMv"),
@@ -322,19 +371,27 @@ class BatteryRepository(private val context: Context) {
             val restoredSessions = buildList {
                 for (i in 0 until sessionArray.length()) {
                     val obj = sessionArray.getJSONObject(i)
+                    val startTime = obj.getLong("startTime")
+                    val lastSampleTime = if (obj.isNull("lastSampleTime")) null else obj.getLong("lastSampleTime")
+                    val endTime = if (obj.isNull("endTime")) null else obj.getLong("endTime")
                     add(
                         ChargingSessionEntity(
-                            startTime = obj.getLong("startTime"),
-                            endTime = if (obj.isNull("endTime")) null else obj.getLong("endTime"),
-                            startPercentage = obj.getInt("startPercentage"),
-                            endPercentage = obj.getInt("endPercentage"),
+                            startTime = startTime,
+                            endTime = endTime ?: lastSampleTime ?: startTime,
+                            startPercentage = obj.getInt("startPercentage").also { require(it in 0..100) },
+                            endPercentage = obj.getInt("endPercentage").also { require(it in 0..100) },
                             plugType = obj.optString("plugType", "AC"),
                             peakCurrentMa = obj.optInt("peakCurrentMa", 0),
                             avgCurrentMa = obj.optInt("avgCurrentMa", 0),
                             peakWattage = obj.optDouble("peakWattage", 0.0),
                             avgWattage = obj.optDouble("avgWattage", 0.0),
                             maxTemperatureC = obj.optDouble("maxTemperatureC", 0.0).toFloat(),
-                            isCompleted = obj.optBoolean("isCompleted", true)
+                            isCompleted = true,
+                            lastSampleTime = lastSampleTime,
+                            currentSampleCount = obj.optLong("currentSampleCount", 0).also { require(it in 0..Int.MAX_VALUE.toLong()) },
+                            currentTotalMa = obj.optLong("currentTotalMa", 0).also { require(it in 0..Int.MAX_VALUE.toLong() * 20_000) },
+                            powerSampleCount = obj.optLong("powerSampleCount", 0).also { require(it in 0..Int.MAX_VALUE.toLong()) },
+                            powerTotalWatts = obj.optDouble("powerTotalWatts", 0.0).also { require(it in 0.0..Int.MAX_VALUE * 200.0) }
                         )
                     )
                 }
@@ -349,6 +406,8 @@ class BatteryRepository(private val context: Context) {
 
             preferences.updateSettings(restoredSettings)
             true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             false
         }

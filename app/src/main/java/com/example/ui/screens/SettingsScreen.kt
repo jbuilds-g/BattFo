@@ -403,6 +403,24 @@ fun SettingsScreen(
             onExpandedChange = { alertsExpanded = !alertsExpanded }
         ) {
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Background monitoring", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Keep collecting history and checking alerts when BattFo is closed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = settings.backgroundMonitoringEnabled,
+                onCheckedChange = { viewModel.updateSettings(settings.copy(backgroundMonitoringEnabled = it)) }
+            )
+        }
+
         // Notification permission status card (especially critical on Android 13+)
         Card(
             modifier = Modifier

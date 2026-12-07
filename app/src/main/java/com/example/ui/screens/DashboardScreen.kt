@@ -225,6 +225,8 @@ fun DashboardScreen(
                                 text = when {
                                     telemetry.isCharging && timeRemaining != null -> "Full in $timeRemaining"
                                     telemetry.isCharging -> "Calculating charge time..."
+                                    telemetry.status == BatteryStatus.FULL -> "Battery full"
+                                    telemetry.isPluggedIn -> "Plugged in · Not charging"
                                     timeRemaining != null -> "$timeRemaining until empty"
                                     settings.enhancedRuntimeEstimation -> "Not enough active-use history yet"
                                     else -> "Enable Enhanced Runtime Estimation"
@@ -232,12 +234,12 @@ fun DashboardScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
-                            if (!telemetry.isCharging) {
+                            if (!telemetry.isCharging && !telemetry.isPluggedIn) {
                                 Text(
                                     text = if (timeRemaining != null) {
                                         "Based on recent screen-on usage"
                                     } else if (settings.enhancedRuntimeEstimation) {
-                                        "Charging history is separate. Keep the screen on while unplugged for 15+ minutes"
+                                        "Uses at least 15 minutes of screen-on discharge history"
                                     } else {
                                         "Uses recent screen-on usage history"
                                     },

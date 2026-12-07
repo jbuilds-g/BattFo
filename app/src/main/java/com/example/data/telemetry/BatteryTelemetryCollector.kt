@@ -48,8 +48,6 @@ class BatteryTelemetryCollector(private val context: Context) {
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_CHANGED)
-            addAction(Intent.ACTION_POWER_CONNECTED)
-            addAction(Intent.ACTION_POWER_DISCONNECTED)
         }
 
         androidx.core.content.ContextCompat.registerReceiver(
@@ -98,7 +96,7 @@ class BatteryTelemetryCollector(private val context: Context) {
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
         val percentage = if (level >= 0 && scale > 0) {
-            ((level.toFloat() / scale.toFloat()) * 100).toInt().coerceIn(0, 100)
+            ((level.toLong() * 100) / scale).coerceIn(0L, 100L).toInt()
         } else {
             0
         }
@@ -147,7 +145,7 @@ class BatteryTelemetryCollector(private val context: Context) {
 
         val technology = intent.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "Unknown"
 
-        val isChargingNow = status == BatteryStatus.CHARGING || status == BatteryStatus.FULL || plugType != PlugType.UNPLUGGED
+        val isChargingNow = status == BatteryStatus.CHARGING
 
         // BatteryManager property readings
         var currentNowMa: Int? = null
@@ -160,12 +158,12 @@ class BatteryTelemetryCollector(private val context: Context) {
         batteryManager?.let { bm ->
             try {
                 val rawCurrentNow = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-                currentNowMa = BatteryCalculator.normalizeCurrentToMa(rawCurrentNow, isChargingNow)
+                currentNowMa = BatteryCalculator.normalizeCurrentToMa(rawCurrentNow)
             } catch (_: Throwable) {}
 
             try {
                 val rawCurrentAvg = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
-                currentAverageMa = BatteryCalculator.normalizeCurrentToMa(rawCurrentAvg, isChargingNow)
+                currentAverageMa = BatteryCalculator.normalizeCurrentToMa(rawCurrentAvg)
             } catch (_: Throwable) {}
 
             try {

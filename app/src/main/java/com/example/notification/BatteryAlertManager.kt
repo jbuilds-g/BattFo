@@ -54,7 +54,7 @@ class BatteryAlertManager(private val context: Context) {
         }
 
         // Low battery alert
-        if (settings.lowBatteryAlertEnabled && !telemetry.isCharging) {
+        if (settings.lowBatteryAlertEnabled && !telemetry.isPluggedIn) {
             if (telemetry.percentage <= settings.lowBatteryThreshold) {
                 if (!hasAlertedLowBattery) {
                     sendNotification(
@@ -72,7 +72,7 @@ class BatteryAlertManager(private val context: Context) {
         }
 
         // Target charge / Full charge alert
-        if (settings.fullChargeAlertEnabled && telemetry.isCharging) {
+        if (settings.fullChargeAlertEnabled && telemetry.isPluggedIn) {
             if (telemetry.percentage >= settings.fullChargeThreshold) {
                 if (!hasAlertedFullCharge) {
                     sendNotification(

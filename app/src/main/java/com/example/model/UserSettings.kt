@@ -27,5 +27,6 @@ data class UserSettings(
     val highTempAlertEnabled: Boolean = false,
     val highTempThresholdC: Float = 42.0f,
     val slowChargingAlertEnabled: Boolean = false,
-    val unusualDrainAlertEnabled: Boolean = false
+    val unusualDrainAlertEnabled: Boolean = false,
+    val backgroundMonitoringEnabled: Boolean = false
 )

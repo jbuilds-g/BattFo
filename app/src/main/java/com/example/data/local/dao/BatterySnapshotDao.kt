@@ -25,7 +25,7 @@ interface BatterySnapshotDao {
     suspend fun getAllSnapshotsList(): List<BatterySnapshotEntity>
 
     @Query("SELECT * FROM battery_snapshots ORDER BY timestamp DESC LIMIT :limit")
-    suspend fun getRecentSnapshotsList(limit: Int): List<BatterySnapshotEntity>
+    fun observeRecentSnapshots(limit: Int): Flow<List<BatterySnapshotEntity>>
 
     @Query("DELETE FROM battery_snapshots WHERE timestamp < :cutoffTimestamp")
     suspend fun deleteOlderThan(cutoffTimestamp: Long): Int

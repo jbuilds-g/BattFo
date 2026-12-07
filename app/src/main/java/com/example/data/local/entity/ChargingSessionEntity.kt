@@ -1,5 +1,6 @@
 package com.example.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -20,5 +21,10 @@ data class ChargingSessionEntity(
     val peakWattage: Double = 0.0,
     val avgWattage: Double = 0.0,
     val maxTemperatureC: Float = 0f,
-    val isCompleted: Boolean = false
+    val isCompleted: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val currentSampleCount: Long = 0,
+    @ColumnInfo(defaultValue = "0") val currentTotalMa: Long = 0,
+    @ColumnInfo(defaultValue = "0") val powerSampleCount: Long = 0,
+    @ColumnInfo(defaultValue = "0") val powerTotalWatts: Double = 0.0,
+    val lastSampleTime: Long? = null
 )

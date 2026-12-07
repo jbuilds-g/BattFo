@@ -50,30 +50,23 @@ object BatteryCalculator {
     ): Double? {
         if (snapshots.size < 3) return null
 
-        val ordered = snapshots.sortedBy { it.timestamp }
-        val candidates = ordered.filter {
-            it.isScreenOn && it.status == "DISCHARGING"
+        val activeIntervals = snapshots.sortedBy { it.timestamp }.zipWithNext().filter { (before, after) ->
+            before.isActiveDischarge() && after.isActiveDischarge() &&
+                after.timestamp - before.timestamp in 1L..120_000L &&
+                after.percentage <= before.percentage
         }
+        if (activeIntervals.size < 2) return null
 
-        if (candidates.size < 3) return null
-
-        // Use the full recent active-use window instead of requiring every
-        // individual sample to show a percentage drop. Battery percentage is
-        // coarse and can remain unchanged for many samples.
-        val oldest = candidates.first()
-        val newest = candidates.last()
-        val elapsedMs = newest.timestamp - oldest.timestamp
+        val elapsedMs = activeIntervals.sumOf { (before, after) -> after.timestamp - before.timestamp }
         if (elapsedMs < minimumMinutes * 60_000L) return null
 
-        val percentDrop = oldest.percentage - newest.percentage
-        if (percentDrop <= 0) return null
-
-        val hours = elapsedMs.toDouble() / 3_600_000.0
-        if (hours <= 0.0) return null
-
-        val rate = percentDrop / hours
+        val percentDrop = activeIntervals.sumOf { (before, after) -> before.percentage - after.percentage }
+        val rate = percentDrop / (elapsedMs / 3_600_000.0)
         return rate.takeIf { it in 0.1..30.0 }
     }
+
+    private fun BatterySnapshotEntity.isActiveDischarge(): Boolean =
+        isScreenOn && status == "DISCHARGING" && plugType == "UNPLUGGED"
 
     /**
      * Calculates estimated remaining time in seconds.
@@ -94,6 +87,7 @@ object BatteryCalculator {
 
         val percentage = telemetry.percentage
         if (percentage <= 0 || percentage >= 100 && telemetry.isCharging) return null
+        if (telemetry.isPluggedIn && !telemetry.isCharging) return null
 
         if (telemetry.isCharging) {
             val remainingPercent = 100 - percentage
@@ -103,7 +97,7 @@ object BatteryCalculator {
             }
 
             val currentMa = telemetry.currentNowMa ?: telemetry.currentAverageMa
-            if (currentMa != null && abs(currentMa) > 50) {
+            if (currentMa != null && currentMa > 50) {
                 val capacityNeededMah = configuredCapacityMah * (remainingPercent / 100.0)
                 val hours = capacityNeededMah / abs(currentMa).toDouble()
                 return (hours * 3600.0).toLong().coerceIn(60, 86400)
@@ -142,28 +136,9 @@ object BatteryCalculator {
         }
     }
 
-    /**
-     * Normalizes current readings across different OEM implementations.
-     * Standard BatteryManager returns microamperes (uA). Some OEMs return mA.
-     * Positive = charging, negative = discharging.
-     */
-    fun normalizeCurrentToMa(rawPropertyVal: Int, isCharging: Boolean): Int? {
-        if (rawPropertyVal == Int.MIN_VALUE || rawPropertyVal == 0) return null
-
-        var ma = if (abs(rawPropertyVal) > 10_000) {
-            rawPropertyVal / 1000
-        } else {
-            rawPropertyVal
-        }
-
-        if (abs(ma) > 20_000) return null
-
-        if (isCharging && ma < 0) {
-            ma = -ma
-        } else if (!isCharging && ma > 0) {
-            ma = -ma
-        }
-
-        return ma
+    /** Converts Android's signed battery current from microamps to milliamps. */
+    fun normalizeCurrentToMa(rawMicroamps: Int): Int? {
+        if (rawMicroamps == Int.MIN_VALUE) return null
+        return (rawMicroamps / 1000).takeIf { abs(it) <= 20_000 }
     }
 }

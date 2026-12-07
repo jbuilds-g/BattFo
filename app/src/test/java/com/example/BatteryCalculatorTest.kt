@@ -2,7 +2,11 @@ package com.example
 
 import com.example.data.local.entity.BatterySnapshotEntity
 import com.example.data.telemetry.BatteryCalculator
+import com.example.model.BatteryStatus
+import com.example.model.BatteryTelemetry
+import com.example.model.PlugType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -80,5 +84,49 @@ class BatteryCalculatorTest {
         val shortOldest = oldest.copy(timestamp = now - 30_000L)
         val shortRate = BatteryCalculator.calculateRatePerHourFromSnapshots(listOf(newest, shortOldest))
         assertNull(shortRate)
+    }
+
+    @Test
+    fun convertsSignedMicroampsAtLowCurrent() {
+        assertEquals(-5, BatteryCalculator.normalizeCurrentToMa(-5_000))
+        assertEquals(5, BatteryCalculator.normalizeCurrentToMa(5_000))
+        assertNull(BatteryCalculator.normalizeCurrentToMa(Int.MIN_VALUE))
+        assertEquals(0.02, BatteryCalculator.calculatePowerWatts(4000, -5)!!, 0.00001)
+    }
+
+    @Test
+    fun pausedAndFullBatteriesHaveNoChargingEstimate() {
+        for (status in listOf(BatteryStatus.NOT_CHARGING, BatteryStatus.FULL)) {
+            val telemetry = BatteryTelemetry(percentage = 80, status = status, plugType = PlugType.AC, currentNowMa = -200)
+            assertFalse(telemetry.isCharging)
+            assertNull(BatteryCalculator.calculateEstimatedTimeRemaining(telemetry, 4500, 3.0, 4.0))
+        }
+    }
+
+    @Test
+    fun activeDischargeExcludesScreenOffAndUnobservedTime() {
+        val snapshots = (0..20).map { minute ->
+            BatterySnapshotEntity(
+                timestamp = minute * 60_000L,
+                percentage = if (minute < 15) 80 else 79,
+                status = "DISCHARGING",
+                plugType = "UNPLUGGED",
+                voltageMv = null,
+                temperatureC = null,
+                currentNowMa = null,
+                currentAverageMa = null,
+                powerWatts = null,
+                isScreenOn = true
+            )
+        }
+        assertEquals(3.0, BatteryCalculator.calculateActiveDischargeRatePerHour(snapshots)!!, 0.001)
+
+        val shortPeriods = snapshots.take(5) + snapshots.takeLast(5).map {
+            it.copy(timestamp = it.timestamp + 60 * 60_000L)
+        }
+        assertNull(BatteryCalculator.calculateActiveDischargeRatePerHour(shortPeriods))
+        assertNull(BatteryCalculator.calculateActiveDischargeRatePerHour(snapshots.mapIndexed { index, snapshot ->
+            snapshot.copy(isScreenOn = index !in 6..15)
+        }))
     }
 }
