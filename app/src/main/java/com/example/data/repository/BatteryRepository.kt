@@ -14,7 +14,6 @@ import com.example.notification.BatteryAlertManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -26,8 +25,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -50,6 +47,7 @@ class BatteryRepository(private val context: Context) {
 
     private var lastSnapshotTimeMs: Long = 0
     private var lastSnapshotPercentage: Int = -1
+    private var lastChargingState: Boolean? = null
 
     private val visibleActivities = MutableStateFlow(0)
     private val backgroundMonitoringActive = MutableStateFlow(false)
@@ -76,21 +74,29 @@ class BatteryRepository(private val context: Context) {
         backgroundMonitoringActive.value = active
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    private enum class MonitoringMode { OFF, BACKGROUND, VISIBLE }
+
     private suspend fun collectTelemetry() {
+        var observingContinuously = false
         combine(visibleActivities, backgroundMonitoringActive, preferences.settings) { activities, monitoring, settings ->
             when {
-                activities > 0 -> 3_000L
-                monitoring && settings.backgroundMonitoringEnabled ->
-                    settings.samplingIntervalSeconds.coerceIn(30, 60) * 1000L
-                else -> null
+                activities > 0 -> MonitoringMode.VISIBLE
+                monitoring && settings.backgroundMonitoringEnabled -> MonitoringMode.BACKGROUND
+                else -> MonitoringMode.OFF
             }
-        }.distinctUntilChanged()
-            .flatMapLatest { interval -> if (interval == null) emptyFlow() else collector.telemetryFlow(interval) }
-            .collect { processTelemetry(it) }
+        }.distinctUntilChanged().collectLatest { mode ->
+            if (mode == MonitoringMode.OFF) {
+                observingContinuously = false
+                return@collectLatest
+            }
+            collector.telemetryFlow(refreshLiveReadings = mode == MonitoringMode.VISIBLE).collect { telemetry ->
+                processTelemetry(telemetry, observingContinuously)
+                observingContinuously = true
+            }
+        }
     }
 
-    private suspend fun processTelemetry(raw: BatteryTelemetry) {
+    private suspend fun processTelemetry(raw: BatteryTelemetry, observingContinuously: Boolean) {
         val settings = preferences.settings.value
         val snapshots = recentSnapshots.value
         val ratePerHour = BatteryCalculator.calculateRatePerHourFromSnapshots(snapshots)
@@ -119,14 +125,19 @@ class BatteryRepository(private val context: Context) {
         val percentChanged = lastSnapshotPercentage != enriched.percentage
         val intervalPassed = (now - lastSnapshotTimeMs) >= 60_000L
 
+        val snapshotDue = percentChanged || intervalPassed || !observingContinuously
+        val chargingChanged = lastChargingState != enriched.isCharging
+        if (!snapshotDue && !chargingChanged) return
+
         database.withTransaction {
-            if (percentChanged || intervalPassed) recordSnapshot(enriched)
-            handleChargingSessionTracking(enriched, now)
+            recordSnapshot(enriched)
+            if (enriched.isCharging || chargingChanged || !observingContinuously) {
+                handleChargingSessionTracking(enriched, now, observingContinuously)
+            }
         }
-        if (percentChanged || intervalPassed) {
-            lastSnapshotTimeMs = now
-            lastSnapshotPercentage = enriched.percentage
-        }
+        lastChargingState = enriched.isCharging
+        lastSnapshotTimeMs = now
+        lastSnapshotPercentage = enriched.percentage
     }
 
     private suspend fun recordSnapshot(telemetry: BatteryTelemetry) {
@@ -145,10 +156,10 @@ class BatteryRepository(private val context: Context) {
         snapshotDao.insert(entity)
     }
 
-    private suspend fun handleChargingSessionTracking(telemetry: BatteryTelemetry, now: Long) {
+    private suspend fun handleChargingSessionTracking(telemetry: BatteryTelemetry, now: Long, observingContinuously: Boolean) {
         val previous = sessionDao.getActiveSession()
         val activeSession = previous?.takeIf { session ->
-            session.lastSampleTime?.let { now - it in 0L..120_000L } == true
+            observingContinuously || session.lastSampleTime?.let { now - it in 0L..120_000L } == true
         }
         if (previous != null && activeSession == null) {
             sessionDao.update(previous.copy(

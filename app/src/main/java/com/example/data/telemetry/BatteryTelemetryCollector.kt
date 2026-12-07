@@ -35,9 +35,9 @@ class BatteryTelemetryCollector(private val context: Context) {
     }
 
     /**
-     * Emits continuous telemetry updates using sticky battery broadcasts + periodic current refresh
+     * Android delivers the sticky battery state on registration. Only the visible UI polls for live current.
      */
-    fun telemetryFlow(refreshIntervalMs: Long = 3000L): Flow<BatteryTelemetry> = callbackFlow {
+    fun telemetryFlow(refreshLiveReadings: Boolean): Flow<BatteryTelemetry> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (intent != null && intent.action == Intent.ACTION_BATTERY_CHANGED) {
@@ -57,24 +57,19 @@ class BatteryTelemetryCollector(private val context: Context) {
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
-        // Send initial state immediately
-        val initialIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        trySend(safeParseTelemetryFromIntent(initialIntent))
-
-        // Coroutine loop for refreshing instantaneous current/power while collector is active
-        val pollingJob = launch(kotlinx.coroutines.Dispatchers.Default) {
+        val pollingJob = if (refreshLiveReadings) launch {
             while (isActive) {
-                delay(refreshIntervalMs)
+                delay(3_000L)
                 val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 trySend(safeParseTelemetryFromIntent(sticky))
             }
-        }
+        } else null
 
         awaitClose {
             try {
                 context.unregisterReceiver(receiver)
             } catch (_: Exception) {}
-            pollingJob.cancel()
+            pollingJob?.cancel()
         }
     }
 
