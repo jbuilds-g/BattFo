@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.net.Uri
 import com.example.BattFoApplication
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -97,6 +98,10 @@ class BatteryViewModel(application: Application) : AndroidViewModel(application)
     suspend fun createBackupJson(): String = repository.createBackupJson()
 
     suspend fun restoreBackupJson(jsonString: String): Boolean = repository.restoreBackupJson(jsonString)
+
+    suspend fun exportBackupToUri(uri: Uri): Boolean = repository.exportBackupToUri(uri)
+
+    suspend fun restoreBackupFromUri(uri: Uri): Boolean = repository.restoreBackupFromUri(uri)
 
     fun formatTemperature(tempC: Float?): String {
         if (tempC == null) return "Unavailable"

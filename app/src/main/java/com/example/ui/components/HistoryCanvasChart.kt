@@ -249,7 +249,7 @@ fun HistoryCanvasChart(
                 var previousX = 0f
 
                 dataPoints.forEachIndexed { index, pt ->
-                    val x = if (timeSpan > 0) {
+                    val x = if (maxTimestamp > minTimestamp) {
                         ((pt.timestamp - minTimestamp).toFloat() / timeSpan.toFloat()) * chartWidth
                     } else {
                         (index.toFloat() / (dataPoints.size - 1)) * chartWidth

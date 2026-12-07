@@ -111,25 +111,22 @@ fun SettingsScreen(
 
     var showClearConfirmDialog by remember { mutableStateOf(false) }
     var showResetSettingsConfirmDialog by remember { mutableStateOf(false) }
-    var showImportDialog by remember { mutableStateOf(false) }
     var showLicenseDialog by remember { mutableStateOf(false) }
-    var importJsonText by remember { mutableStateOf("") }
     var githubProfile by remember { mutableStateOf<com.example.data.github.GitHubProfile?>(null) }
-    var pendingBackupJson by remember { mutableStateOf<String?>(null) }
-    var showRestoreConfirmDialog by remember { mutableStateOf(false) }
+    var pendingRestoreUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var showRestoreConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
     val createBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        val json = pendingBackupJson ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                output.write(json.toByteArray(Charsets.UTF_8))
-            } ?: error("Unable to open backup file")
-            Toast.makeText(context, "Backup saved", Toast.LENGTH_SHORT).show()
-        }.onFailure {
-            Toast.makeText(context, "Failed to save backup", Toast.LENGTH_LONG).show()
+        scope.launch {
+            val saved = viewModel.exportBackupToUri(uri)
+            Toast.makeText(
+                context,
+                if (saved) "Backup saved" else "Failed to save backup",
+                if (saved) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -137,15 +134,8 @@ fun SettingsScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                ?: error("Unable to read backup file")
-        }.onSuccess { json ->
-            pendingBackupJson = json
-            showRestoreConfirmDialog = true
-        }.onFailure {
-            Toast.makeText(context, "Failed to read backup file", Toast.LENGTH_LONG).show()
-        }
+        pendingRestoreUriString = uri.toString()
+        showRestoreConfirmDialog = true
     }
 
     LaunchedEffect(Unit) {
@@ -522,7 +512,11 @@ fun SettingsScreen(
                                         data = Uri.fromParts("package", context.packageName, null)
                                     }
                                 }
-                                context.startActivity(intent)
+                                runCatching {
+                                    context.startActivity(intent)
+                                }.onFailure {
+                                    Toast.makeText(context, "Unable to open notification settings", Toast.LENGTH_SHORT).show()
+                                }
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -753,10 +747,7 @@ fun SettingsScreen(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            scope.launch {
-                                pendingBackupJson = viewModel.createBackupJson()
-                                createBackupLauncher.launch("BattFo-Backup-" + System.currentTimeMillis() + ".battfo")
-                            }
+                            createBackupLauncher.launch("BattFo-Backup-" + System.currentTimeMillis() + ".battfo")
                         },
                         modifier = Modifier.weight(1f)
                     ) {
@@ -882,9 +873,13 @@ fun SettingsScreen(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                     onClick = {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/jbuilds-g"))
-                                        )
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/jbuilds-g"))
+                                            )
+                                        }.onFailure {
+                                            Toast.makeText(context, "No browser app found", Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 )
                                 .testTag("developer_card"),
@@ -956,12 +951,16 @@ fun SettingsScreen(
 
                             OutlinedButton(
                                 onClick = {
-                                    context.startActivity(
-                                        Intent(
-                                            Intent.ACTION_VIEW,
-                                            Uri.parse("https://github.com/jbuilds-g/BattFo")
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse("https://github.com/jbuilds-g/BattFo")
+                                            )
                                         )
-                                    )
+                                    }.onFailure {
+                                        Toast.makeText(context, "No browser app found", Toast.LENGTH_SHORT).show()
+                                    }
                                 },
                                 modifier = Modifier.weight(1f),
                                 shape = MaterialTheme.shapes.medium
@@ -1076,7 +1075,7 @@ SOFTWARE.""",
         AlertDialog(
             onDismissRequest = {
                 showRestoreConfirmDialog = false
-                pendingBackupJson = null
+                pendingRestoreUriString = null
             },
             title = { Text("Restore BattFo Backup?") },
             text = {
@@ -1085,20 +1084,20 @@ SOFTWARE.""",
             confirmButton = {
                 Button(
                     onClick = {
-                        val json = pendingBackupJson
-                        if (json == null) {
+                        val uriStr = pendingRestoreUriString
+                        if (uriStr == null) {
                             showRestoreConfirmDialog = false
                             return@Button
                         }
                         scope.launch {
-                            val success = viewModel.restoreBackupJson(json)
+                            val success = viewModel.restoreBackupFromUri(Uri.parse(uriStr))
                             Toast.makeText(
                                 context,
                                 if (success) "Backup restored successfully" else "Invalid or unsupported backup file",
                                 Toast.LENGTH_LONG
                             ).show()
                             showRestoreConfirmDialog = false
-                            pendingBackupJson = null
+                            pendingRestoreUriString = null
                         }
                     }
                 ) {
@@ -1108,34 +1107,8 @@ SOFTWARE.""",
             dismissButton = {
                 TextButton(onClick = {
                     showRestoreConfirmDialog = false
-                    pendingBackupJson = null
+                    pendingRestoreUriString = null
                 }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    // Clear confirmation dialog
-    if (showClearConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearConfirmDialog = false },
-            title = { Text("Clear All History?") },
-            text = { Text("This will permanently delete all recorded battery snapshots and charging session logs from your device.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.clearAllHistory()
-                        showClearConfirmDialog = false
-                        Toast.makeText(context, "History cleared", Toast.LENGTH_SHORT).show()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Clear History")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearConfirmDialog = false }) {
                     Text("Cancel")
                 }
             }

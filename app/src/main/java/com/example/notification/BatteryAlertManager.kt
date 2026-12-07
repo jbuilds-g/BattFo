@@ -121,6 +121,8 @@ class BatteryAlertManager(private val context: Context) {
             } else if (telemetry.temperatureC < settings.highTempThresholdC - 2.0f) {
                 hasAlertedHighTemp = false
             }
+        } else {
+            hasAlertedHighTemp = false
         }
     }
 

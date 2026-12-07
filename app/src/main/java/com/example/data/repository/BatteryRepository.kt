@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.net.Uri
 import androidx.room.withTransaction
 import com.example.data.local.BattFoDatabase
 import com.example.data.local.SettingsPreferences
@@ -29,8 +30,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 import kotlin.math.max
 
 class BatteryRepository(private val context: Context) {
@@ -49,6 +54,7 @@ class BatteryRepository(private val context: Context) {
     private var lastSnapshotPercentage: Int = -1
     private var rateBaseline: BatteryTelemetry? = null
     private var lastChargingState: Boolean? = null
+    private val stateMutex = Mutex()
 
     private val visibleActivities = MutableStateFlow(0)
     private val backgroundMonitoringActive = MutableStateFlow(false)
@@ -97,7 +103,7 @@ class BatteryRepository(private val context: Context) {
         }
     }
 
-    private suspend fun processTelemetry(raw: BatteryTelemetry, observingContinuously: Boolean) {
+    private suspend fun processTelemetry(raw: BatteryTelemetry, observingContinuously: Boolean) = stateMutex.withLock {
         val settings = preferences.settings.value
         val snapshots = recentSnapshots.value
         val baseline = rateBaseline
@@ -188,7 +194,7 @@ class BatteryRepository(private val context: Context) {
                 endPercentage = telemetry.percentage,
                 plugType = telemetry.plugType.name
             )
-            val current = (telemetry.currentNowMa ?: telemetry.currentAverageMa)?.takeIf { it >= 0 }
+            val current = (telemetry.currentNowMa ?: telemetry.currentAverageMa)?.let { abs(it) }
             val power = when (current) {
                 null -> null
                 0 -> telemetry.voltageMv?.let { 0.0 }
@@ -234,7 +240,7 @@ class BatteryRepository(private val context: Context) {
     fun getAllChargingSessions(): Flow<List<ChargingSessionEntity>> =
         sessionDao.getAllSessions()
 
-    private suspend fun pruneAccordingToRetention(days: Int) {
+    private suspend fun pruneAccordingToRetention(days: Int) = stateMutex.withLock {
         val cutoff = System.currentTimeMillis() - (days * 24L * 60L * 60L * 1000L)
         database.withTransaction {
             snapshotDao.deleteOlderThan(cutoff)
@@ -242,16 +248,26 @@ class BatteryRepository(private val context: Context) {
         }
     }
 
-    suspend fun clearAllHistory() {
+    suspend fun clearAllHistory() = stateMutex.withLock {
         database.withTransaction {
             snapshotDao.deleteAll()
             sessionDao.deleteAll()
         }
+        resetTrackingState()
     }
 
-    suspend fun createBackupJson(): String {
-        val (snapshots, sessions) = database.withTransaction {
-            snapshotDao.getAllSnapshotsList() to sessionDao.getAllSessionsList()
+    private fun resetTrackingState() {
+        lastSnapshotTimeMs = 0
+        lastSnapshotPercentage = -1
+        rateBaseline = null
+        lastChargingState = null
+    }
+
+    suspend fun createBackupJson(): String = withContext(Dispatchers.IO) {
+        val (snapshots, sessions) = stateMutex.withLock {
+            database.withTransaction {
+                snapshotDao.getAllSnapshotsList() to sessionDao.getAllSessionsList()
+            }
         }
         val currentSettings = preferences.settings.value
 
@@ -327,7 +343,33 @@ class BatteryRepository(private val context: Context) {
         }.toString(2)
     }
 
-    suspend fun restoreBackupJson(jsonString: String): Boolean {
+    suspend fun exportBackupToUri(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val json = createBackupJson()
+            context.contentResolver.openOutputStream(uri)?.use { output ->
+                output.write(json.toByteArray(Charsets.UTF_8))
+            } ?: return@withContext false
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun restoreBackupFromUri(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: return@withContext false
+            restoreBackupJson(json)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun restoreBackupJson(jsonString: String): Boolean = withContext(Dispatchers.IO) {
         return try {
             val root = JSONObject(jsonString)
             if (root.optString("backupType") != "battfo-backup") return false
@@ -419,14 +461,16 @@ class BatteryRepository(private val context: Context) {
                 }
             }
 
-            database.withTransaction {
-                snapshotDao.deleteAll()
-                sessionDao.deleteAll()
-                if (restoredSnapshots.isNotEmpty()) snapshotDao.insertAll(restoredSnapshots)
-                if (restoredSessions.isNotEmpty()) sessionDao.insertAll(restoredSessions)
+            stateMutex.withLock {
+                database.withTransaction {
+                    snapshotDao.deleteAll()
+                    sessionDao.deleteAll()
+                    if (restoredSnapshots.isNotEmpty()) snapshotDao.insertAll(restoredSnapshots)
+                    if (restoredSessions.isNotEmpty()) sessionDao.insertAll(restoredSessions)
+                }
+                resetTrackingState()
+                preferences.updateSettings(restoredSettings)
             }
-
-            preferences.updateSettings(restoredSettings)
             true
         } catch (cancelled: CancellationException) {
             throw cancelled

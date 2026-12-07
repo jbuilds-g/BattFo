@@ -96,10 +96,10 @@ object BatteryCalculator {
                 return (hours * 3600.0).toLong().coerceIn(60, 86400)
             }
 
-            val currentMa = telemetry.currentNowMa ?: telemetry.currentAverageMa
+            val currentMa = (telemetry.currentNowMa ?: telemetry.currentAverageMa)?.let { abs(it) }
             if (currentMa != null && currentMa > 50) {
                 val capacityNeededMah = configuredCapacityMah * (remainingPercent / 100.0)
-                val hours = capacityNeededMah / abs(currentMa).toDouble()
+                val hours = capacityNeededMah / currentMa.toDouble()
                 return (hours * 3600.0).toLong().coerceIn(60, 86400)
             }
             return null
