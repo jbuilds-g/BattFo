@@ -180,9 +180,18 @@ private fun RowScope.ExpressivePillNavItem(
 @Composable
 fun BattFoApp(
     viewModel: BatteryViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    requestedDestination: BattFoDestination? = null,
+    onDestinationHandled: () -> Unit = {}
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(BattFoDestination.DASHBOARD) }
+
+    androidx.compose.runtime.LaunchedEffect(requestedDestination) {
+        if (requestedDestination != null) {
+            currentDestination = requestedDestination
+            onDestinationHandled()
+        }
+    }
 
     val liveTab = currentDestination == BattFoDestination.DASHBOARD ||
         currentDestination == BattFoDestination.DETAILS || currentDestination == BattFoDestination.CHARGING

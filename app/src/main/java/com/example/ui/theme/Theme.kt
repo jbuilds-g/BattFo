@@ -69,23 +69,7 @@ fun BattFoTheme(
         ThemeMode.DARK -> true
     }
 
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
-    val finalColorScheme = if (amoledMode && darkTheme) {
-        colorScheme.copy(
-            background = Color.Black,
-            surface = Color.Black
-        )
-    } else {
-        colorScheme
-    }
+    val finalColorScheme = battFoColors(LocalContext.current, darkTheme, dynamicColor, amoledMode)
 
     MaterialTheme(
         colorScheme = finalColorScheme,
@@ -93,4 +77,23 @@ fun BattFoTheme(
         shapes = BattFoShapes,
         content = content
     )
+}
+
+internal fun battFoColors(context: android.content.Context, darkTheme: Boolean, dynamicColor: Boolean, amoledMode: Boolean): androidx.compose.material3.ColorScheme {
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> DarkColorScheme
+        else -> LightColorScheme
+    }
+
+    return if (amoledMode && darkTheme) {
+        colorScheme.copy(
+            background = Color.Black,
+            surface = Color.Black
+        )
+    } else {
+        colorScheme
+    }
 }

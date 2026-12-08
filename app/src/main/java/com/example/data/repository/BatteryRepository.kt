@@ -139,27 +139,7 @@ class BatteryRepository(private val context: Context) {
         val ratePerHour = if (elapsed >= 60_000L) {
             (raw.percentage - start.percentage) * 3_600_000.0 / elapsed
         } else null
-        val activeRatePerHour = if (settings.enhancedRuntimeEstimation && !raw.isPluggedIn && !raw.isCharging && raw.percentage > 0) {
-            if (!rateCacheValid) {
-                cachedActiveRate = BatteryCalculator.calculateActiveDischargeRatePerHour(snapshotDao.getRecentSnapshots(120))
-                rateCacheValid = true
-            }
-            cachedActiveRate
-        } else {
-            null
-        }
-
-        val timeRemaining = BatteryCalculator.calculateEstimatedTimeRemaining(
-            telemetry = raw,
-            configuredCapacityMah = settings.configuredCapacityMah,
-            recentRatePerHour = ratePerHour,
-            activeDischargeRatePerHour = activeRatePerHour
-        )
-
-        val enriched = raw.copy(
-            drainRatePerHour = ratePerHour,
-            estimatedTimeRemainingSeconds = timeRemaining
-        )
+        val enriched = estimate(raw, settings, ratePerHour)
 
         _currentTelemetry.value = enriched
         alertManager.checkAndNotify(enriched, settings, elapsed)
@@ -186,6 +166,38 @@ class BatteryRepository(private val context: Context) {
             pruneAccordingToRetention(settings.dataRetentionDays)
         }
         lastSnapshotTimeMs = now
+    }
+
+    suspend fun readWidgetSample(): BatteryTelemetry? = withContext(Dispatchers.IO) {
+        stateMutex.withLock {
+            val recent = currentTelemetry.value
+            if (recent != null && System.currentTimeMillis() - recent.timestamp in 0L..5_000L) recent
+            else collector.readOnce()?.let { estimate(it, preferences.settings.value, null) }
+        }
+    }
+
+    private suspend fun estimate(raw: BatteryTelemetry, settings: UserSettings, ratePerHour: Double?): BatteryTelemetry {
+        val activeRatePerHour = if (settings.enhancedRuntimeEstimation && !raw.isPluggedIn && !raw.isCharging && raw.percentage > 0) {
+            if (!rateCacheValid) {
+                cachedActiveRate = BatteryCalculator.calculateActiveDischargeRatePerHour(snapshotDao.getRecentSnapshots(120))
+                rateCacheValid = true
+            }
+            cachedActiveRate
+        } else {
+            null
+        }
+
+        val timeRemaining = BatteryCalculator.calculateEstimatedTimeRemaining(
+            telemetry = raw,
+            configuredCapacityMah = settings.configuredCapacityMah,
+            recentRatePerHour = ratePerHour,
+            activeDischargeRatePerHour = activeRatePerHour
+        )
+
+        return raw.copy(
+            drainRatePerHour = ratePerHour,
+            estimatedTimeRemainingSeconds = timeRemaining
+        )
     }
 
     private suspend fun recordSnapshot(telemetry: BatteryTelemetry) {

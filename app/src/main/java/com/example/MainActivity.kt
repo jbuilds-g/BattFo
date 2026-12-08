@@ -19,6 +19,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.mutableStateOf
+import com.example.ui.BattFoDestination
 import com.example.ui.BattFoApp
 import com.example.ui.theme.BattFoTheme
 import com.example.ui.viewmodel.BatteryViewModel
@@ -26,8 +28,25 @@ import com.example.ui.viewmodel.BatteryViewModel
 class MainActivity : ComponentActivity() {
     private val viewModel: BatteryViewModel by viewModels()
 
+    private val widgetDestination = mutableStateOf<BattFoDestination?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        acceptWidgetIntent(intent)
+    }
+
+    private fun acceptWidgetIntent(intent: Intent) {
+        widgetDestination.value = when (intent.action) {
+            com.example.widget.OPEN_DASHBOARD -> BattFoDestination.DASHBOARD
+            com.example.widget.OPEN_CHARGING -> BattFoDestination.CHARGING
+            else -> null
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) acceptWidgetIntent(intent)
         enableEdgeToEdge()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -49,7 +68,8 @@ class MainActivity : ComponentActivity() {
                 amoledMode = settings.amoledMode
             ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    BattFoApp(viewModel = viewModel)
+                    BattFoApp(viewModel = viewModel, requestedDestination = widgetDestination.value,
+                        onDestinationHandled = { widgetDestination.value = null })
                 }
             }
         }

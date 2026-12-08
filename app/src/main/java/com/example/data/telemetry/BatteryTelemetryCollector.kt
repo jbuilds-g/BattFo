@@ -69,6 +69,11 @@ class BatteryTelemetryCollector(private val context: Context) {
         }
     }
 
+    fun readOnce(): BatteryTelemetry? {
+        val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        return safeParseTelemetryFromIntent(sticky)
+    }
+
     private fun safeParseTelemetryFromIntent(intent: Intent?): BatteryTelemetry? {
         return try {
             parseTelemetryFromIntent(intent)
