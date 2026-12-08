@@ -18,14 +18,17 @@ interface BatterySnapshotDao {
     @Query("SELECT * FROM battery_snapshots ORDER BY timestamp DESC LIMIT 1")
     fun getLatestSnapshot(): Flow<BatterySnapshotEntity?>
 
-    @Query("SELECT * FROM battery_snapshots WHERE timestamp >= :sinceTimestamp ORDER BY timestamp ASC")
-    fun getSnapshotsSince(sinceTimestamp: Long): Flow<List<BatterySnapshotEntity>>
+    @Query("SELECT * FROM battery_snapshots WHERE timestamp >= CAST(strftime('%s', 'now') AS INTEGER) * 1000 - :durationMs ORDER BY timestamp ASC")
+    fun getSnapshotsInRange(durationMs: Long): Flow<List<BatterySnapshotEntity>>
 
     @Query("SELECT * FROM battery_snapshots ORDER BY timestamp ASC")
     suspend fun getAllSnapshotsList(): List<BatterySnapshotEntity>
 
     @Query("SELECT * FROM battery_snapshots ORDER BY timestamp DESC LIMIT :limit")
-    fun observeRecentSnapshots(limit: Int): Flow<List<BatterySnapshotEntity>>
+    suspend fun getRecentSnapshots(limit: Int): List<BatterySnapshotEntity>
+
+    @Query("SELECT MAX(timestamp) FROM battery_snapshots WHERE timestamp >= :start AND timestamp < :end AND status = 'CHARGING'")
+    suspend fun lastChargingTime(start: Long, end: Long): Long?
 
     @Query("DELETE FROM battery_snapshots WHERE timestamp < :cutoffTimestamp")
     suspend fun deleteOlderThan(cutoffTimestamp: Long): Int

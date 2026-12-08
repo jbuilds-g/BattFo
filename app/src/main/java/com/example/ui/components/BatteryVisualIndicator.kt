@@ -12,7 +12,6 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -27,7 +26,7 @@ fun BatteryVisualIndicator(
     isCharging: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val animatedPercent by animateFloatAsState(
+    val animatedPercent = animateFloatAsState(
         targetValue = (percentage.coerceIn(0, 100)) / 100f,
         label = "battery_fill_level"
     )
@@ -80,7 +79,7 @@ fun BatteryVisualIndicator(
             // Draw inner fill
             val innerPadding = strokeWidth + 2.dp.toPx()
             val maxFillWidth = bodyWidth - (innerPadding * 2)
-            val fillWidth = maxFillWidth * animatedPercent
+            val fillWidth = maxFillWidth * animatedPercent.value
             val fillHeight = bodyHeight - (innerPadding * 2)
 
             if (fillWidth > 0) {

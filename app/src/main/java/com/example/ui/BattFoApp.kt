@@ -8,7 +8,6 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -27,9 +26,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
@@ -93,7 +95,7 @@ private fun RowScope.ExpressivePillNavItem(
     showLabel: Boolean,
     onClick: () -> Unit
 ) {
-    val containerColor by androidx.compose.animation.animateColorAsState(
+    val containerColor = androidx.compose.animation.animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -101,12 +103,12 @@ private fun RowScope.ExpressivePillNavItem(
         ),
         label = "navContainerColor"
     )
-    val contentColor by androidx.compose.animation.animateColorAsState(
+    val contentColor = androidx.compose.animation.animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = "navContentColor"
     )
-    val scale by animateFloatAsState(
+    val scale = animateFloatAsState(
         targetValue = if (selected) 1f else 0.96f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -120,10 +122,13 @@ private fun RowScope.ExpressivePillNavItem(
             .height(44.dp)
             .wrapContentWidth()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = scale.value
+                scaleY = scale.value
             }
-            .background(containerColor, CircleShape)
+            .drawBehind {
+                val radius = size.minDimension / 2f
+                drawRoundRect(containerColor.value, cornerRadius = CornerRadius(radius))
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -137,9 +142,9 @@ private fun RowScope.ExpressivePillNavItem(
             horizontalArrangement = Arrangement.Center
         ) {
             Icon(
-                imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                painter = rememberVectorPainter(if (selected) destination.selectedIcon else destination.unselectedIcon),
                 contentDescription = destination.title,
-                tint = contentColor,
+                tint = { contentColor.value },
                 modifier = Modifier.size(20.dp)
             )
             AnimatedVisibility(
@@ -159,11 +164,10 @@ private fun RowScope.ExpressivePillNavItem(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
+                    BasicText(
                         text = destination.title,
-                        color = contentColor,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.ExtraBold,
+                        color = { contentColor.value },
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                         maxLines = 1
                     )
                 }
@@ -179,6 +183,15 @@ fun BattFoApp(
     modifier: Modifier = Modifier
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(BattFoDestination.DASHBOARD) }
+
+    val liveTab = currentDestination == BattFoDestination.DASHBOARD ||
+        currentDestination == BattFoDestination.DETAILS || currentDestination == BattFoDestination.CHARGING
+    if (liveTab) {
+        androidx.lifecycle.compose.LifecycleResumeEffect(viewModel.repository) {
+            viewModel.repository.setLiveScreenActive(true)
+            onPauseOrDispose { viewModel.repository.setLiveScreenActive(false) }
+        }
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val showNavLabels = true

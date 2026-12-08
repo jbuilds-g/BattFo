@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -95,16 +96,15 @@ fun HistoryCanvasChart(
         return
     }
 
-    var inspectedPoint by remember { mutableStateOf<ChartDataPoint?>(null) }
-    var cursorX by remember { mutableStateOf<Float?>(null) }
+    var inspectedPoint by remember(dataPoints) { mutableStateOf<ChartDataPoint?>(null) }
+    var cursorX by remember(dataPoints) { mutableStateOf<Float?>(null) }
 
     val minTimestamp = dataPoints.first().timestamp
     val maxTimestamp = dataPoints.last().timestamp
     val timeSpan = max(1L, maxTimestamp - minTimestamp)
 
-    val values = dataPoints.map { it.value }
-    val minValue = values.minOrNull() ?: 0f
-    val maxValue = values.maxOrNull() ?: 100f
+    val minValue = remember(dataPoints) { dataPoints.minOf { it.value } }
+    val maxValue = remember(dataPoints) { dataPoints.maxOf { it.value } }
     val valueRange = if (maxValue == minValue) 1f else (maxValue - minValue)
 
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -187,7 +187,7 @@ fun HistoryCanvasChart(
                             cursorX = offset.x
                             val fraction = (offset.x / size.width).coerceIn(0f, 1f)
                             val targetTime = minTimestamp + (timeSpan * fraction).toLong()
-                            inspectedPoint = dataPoints.minByOrNull { kotlin.math.abs(it.timestamp - targetTime) }
+                            inspectedPoint = dataPoints.closestTo(targetTime)
                         }
                     )
                 }
@@ -197,14 +197,14 @@ fun HistoryCanvasChart(
                             cursorX = offset.x
                             val fraction = (offset.x / size.width).coerceIn(0f, 1f)
                             val targetTime = minTimestamp + (timeSpan * fraction).toLong()
-                            inspectedPoint = dataPoints.minByOrNull { kotlin.math.abs(it.timestamp - targetTime) }
+                            inspectedPoint = dataPoints.closestTo(targetTime)
                         },
                         onDrag = { change, _ ->
                             change.consume()
                             cursorX = change.position.x
                             val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
                             val targetTime = minTimestamp + (timeSpan * fraction).toLong()
-                            inspectedPoint = dataPoints.minByOrNull { kotlin.math.abs(it.timestamp - targetTime) }
+                            inspectedPoint = dataPoints.closestTo(targetTime)
                         },
                         onDragEnd = {
                             cursorX = null
@@ -217,38 +217,17 @@ fun HistoryCanvasChart(
                     )
                 }
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Spacer(Modifier.fillMaxSize().drawWithCache {
                 val chartWidth = size.width
                 val chartHeight = size.height - 20.dp.toPx()
-                val bottomOffset = 18.dp.toPx()
-
-                // Draw 3 horizontal gridlines
-                for (i in 0..2) {
-                    val y = chartHeight * (i / 2f)
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(0f, y),
-                        end = Offset(chartWidth, y),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                }
-
-                // If only 1 point, draw a simple dot
-                if (dataPoints.size == 1) {
-                    drawCircle(
-                        color = lineColor,
-                        radius = 6.dp.toPx(),
-                        center = Offset(chartWidth / 2f, chartHeight / 2f)
-                    )
-                    return@Canvas
-                }
-
+                val starts = mutableListOf<Offset>()
                 // Generate path
                 val path = Path()
                 val fillPath = Path()
                 var previousX = 0f
 
                 dataPoints.forEachIndexed { index, pt ->
+                    if (dataPoints.size == 1) return@forEachIndexed
                     val x = if (maxTimestamp > minTimestamp) {
                         ((pt.timestamp - minTimestamp).toFloat() / timeSpan.toFloat()) * chartWidth
                     } else {
@@ -262,7 +241,7 @@ fun HistoryCanvasChart(
                             fillPath.lineTo(previousX, chartHeight)
                             fillPath.close()
                         }
-                        drawCircle(lineColor, 2.dp.toPx(), Offset(x, y))
+                        starts.add(Offset(x, y))
                         path.moveTo(x, y)
                         fillPath.moveTo(x, chartHeight)
                         fillPath.lineTo(x, y)
@@ -278,21 +257,49 @@ fun HistoryCanvasChart(
                 fillPath.lineTo(lastX, chartHeight)
                 fillPath.close()
 
-                drawPath(
-                    path = fillPath,
-                    color = lineColor.copy(alpha = 0.12f)
-                )
+                onDrawBehind {
+                    // Draw 3 horizontal gridlines
+                    for (i in 0..2) {
+                        val y = chartHeight * (i / 2f)
+                        drawLine(
+                            color = gridColor,
+                            start = Offset(0f, y),
+                            end = Offset(chartWidth, y),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
 
-                // Draw line stroke
-                drawPath(
-                    path = path,
-                    color = lineColor,
-                    style = Stroke(
-                        width = 2.5.dp.toPx(),
-                        cap = StrokeCap.Round
+                    // If only 1 point, draw a simple dot
+                    if (dataPoints.size == 1) {
+                        drawCircle(
+                            color = lineColor,
+                            radius = 6.dp.toPx(),
+                            center = Offset(chartWidth / 2f, chartHeight / 2f)
+                        )
+                        return@onDrawBehind
+                    }
+
+                    starts.forEach { drawCircle(lineColor, 2.dp.toPx(), it) }
+                    drawPath(
+                        path = fillPath,
+                        color = lineColor.copy(alpha = 0.12f)
                     )
-                )
 
+                    // Draw line stroke
+                    drawPath(
+                        path = path,
+                        color = lineColor,
+                        style = Stroke(
+                            width = 2.5.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    )
+                }
+            })
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                if (dataPoints.size == 1) return@Canvas
+                val chartWidth = size.width
+                val chartHeight = size.height - 20.dp.toPx()
                 // Draw vertical inspection cursor if scrubbing
                 cursorX?.let { cx ->
                     val clampedX = cx.coerceIn(0f, chartWidth)
@@ -345,4 +352,15 @@ fun HistoryCanvasChart(
             )
         }
     }
+}
+
+private fun List<ChartDataPoint>.closestTo(timestamp: Long): ChartDataPoint {
+    val index = binarySearchBy(timestamp) { it.timestamp }
+    if (index >= 0) return this[index]
+    val next = -index - 1
+    if (next == 0) return first()
+    if (next == size) return last()
+    val before = this[next - 1]
+    val after = this[next]
+    return if (timestamp - before.timestamp <= after.timestamp - timestamp) before else after
 }

@@ -17,8 +17,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 enum class HistoryRange(val label: String, val durationMs: Long) {
@@ -53,12 +51,7 @@ class BatteryViewModel(application: Application) : AndroidViewModel(application)
     @OptIn(ExperimentalCoroutinesApi::class)
     val historySnapshots: StateFlow<List<BatterySnapshotEntity>> = _selectedRange
         .flatMapLatest { range ->
-            flow {
-                while (true) {
-                    emit(System.currentTimeMillis() - range.durationMs)
-                    delay(60_000L)
-                }
-            }.flatMapLatest(repository::getSnapshotsSince)
+            repository.getSnapshotsInRange(range.durationMs)
         }
         .stateIn(
             scope = viewModelScope,

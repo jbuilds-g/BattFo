@@ -13,6 +13,8 @@ import com.example.model.BatteryTelemetry
 import com.example.model.PlugType
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
@@ -26,11 +28,16 @@ class BatteryTelemetryCollector(private val context: Context) {
     /**
      * Android delivers the sticky battery state on registration. Only the visible UI polls for live current.
      */
-    fun telemetryFlow(refreshLiveReadings: Boolean): Flow<BatteryTelemetry> = callbackFlow {
+    fun telemetryFlow(refreshLiveReadings: Boolean, background: Boolean = !refreshLiveReadings): Flow<BatteryTelemetry> {
+        val intents = batteryIntents(refreshLiveReadings)
+        return (if (background) intents.conflate() else intents).mapNotNull(::safeParseTelemetryFromIntent)
+    }
+
+    private fun batteryIntents(refreshLiveReadings: Boolean): Flow<Intent> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (intent != null && intent.action == Intent.ACTION_BATTERY_CHANGED) {
-                    safeParseTelemetryFromIntent(intent)?.let { trySend(it) }
+                    trySend(intent)
                 }
             }
         }
@@ -50,7 +57,7 @@ class BatteryTelemetryCollector(private val context: Context) {
             while (isActive) {
                 delay(3_000L)
                 val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                safeParseTelemetryFromIntent(sticky)?.let { trySend(it) }
+                sticky?.let { trySend(it) }
             }
         } else null
 

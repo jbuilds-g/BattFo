@@ -104,6 +104,10 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    var highTempThresholdC by remember(settings.highTempThresholdC) { mutableStateOf(settings.highTempThresholdC) }
+    var fullChargeThreshold by remember(settings.fullChargeThreshold) { mutableStateOf(settings.fullChargeThreshold) }
+    var lowBatteryThreshold by remember(settings.lowBatteryThreshold) { mutableStateOf(settings.lowBatteryThreshold) }
+    var configuredCapacityMah by remember(settings.configuredCapacityMah) { mutableStateOf(settings.configuredCapacityMah) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -364,7 +368,7 @@ fun SettingsScreen(
 
                 Column {
                     Text(
-                        text = "Benchmark Design Capacity: ${settings.configuredCapacityMah} mAh",
+                        text = "Benchmark Design Capacity: ${configuredCapacityMah} mAh",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -374,8 +378,9 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Slider(
-                        value = settings.configuredCapacityMah.toFloat(),
-                        onValueChange = { viewModel.updateSettings(settings.copy(configuredCapacityMah = it.roundToInt())) },
+                        value = configuredCapacityMah.toFloat(),
+                        onValueChange = { configuredCapacityMah = it.roundToInt() },
+                        onValueChangeFinished = { viewModel.updateSettings(viewModel.settings.value.copy(configuredCapacityMah = configuredCapacityMah)) },
                         valueRange = 1000f..8000f,
                         steps = 69
                     )
@@ -554,9 +559,9 @@ fun SettingsScreen(
                         )
                         Text(
                             text = if (!hasNotificationPermission && settings.lowBatteryAlertEnabled) {
-                                "Trigger at ${settings.lowBatteryThreshold}% (Requires notification permission)"
+                                "Trigger at ${lowBatteryThreshold}% (Requires notification permission)"
                             } else {
-                                "Trigger at ${settings.lowBatteryThreshold}%"
+                                "Trigger at ${lowBatteryThreshold}%"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (!hasNotificationPermission && settings.lowBatteryAlertEnabled) {
@@ -573,8 +578,9 @@ fun SettingsScreen(
                 }
                 if (settings.lowBatteryAlertEnabled) {
                     Slider(
-                        value = settings.lowBatteryThreshold.toFloat(),
-                        onValueChange = { viewModel.updateSettings(settings.copy(lowBatteryThreshold = it.roundToInt())) },
+                        value = lowBatteryThreshold.toFloat(),
+                        onValueChange = { lowBatteryThreshold = it.roundToInt() },
+                        onValueChangeFinished = { viewModel.updateSettings(viewModel.settings.value.copy(lowBatteryThreshold = lowBatteryThreshold)) },
                         valueRange = 5f..40f,
                         steps = 6
                     )
@@ -609,9 +615,9 @@ fun SettingsScreen(
                         )
                         Text(
                             text = if (!hasNotificationPermission && settings.fullChargeAlertEnabled) {
-                                "Notify when charged to ${settings.fullChargeThreshold}% (Requires notification permission)"
+                                "Notify when charged to ${fullChargeThreshold}% (Requires notification permission)"
                             } else {
-                                "Notify when charged to ${settings.fullChargeThreshold}% (protects cell health)"
+                                "Notify when charged to ${fullChargeThreshold}% (protects cell health)"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (!hasNotificationPermission && settings.fullChargeAlertEnabled) {
@@ -628,8 +634,9 @@ fun SettingsScreen(
                 }
                 if (settings.fullChargeAlertEnabled) {
                     Slider(
-                        value = settings.fullChargeThreshold.toFloat(),
-                        onValueChange = { viewModel.updateSettings(settings.copy(fullChargeThreshold = it.roundToInt())) },
+                        value = fullChargeThreshold.toFloat(),
+                        onValueChange = { fullChargeThreshold = it.roundToInt() },
+                        onValueChangeFinished = { viewModel.updateSettings(viewModel.settings.value.copy(fullChargeThreshold = fullChargeThreshold)) },
                         valueRange = 60f..100f,
                         steps = 7
                     )
@@ -649,9 +656,9 @@ fun SettingsScreen(
                         )
                         Text(
                             text = if (!hasNotificationPermission && settings.highTempAlertEnabled) {
-                                "Trigger at ${String.format(Locale.US, "%.1f", settings.highTempThresholdC)} °C (Requires notification permission)"
+                                "Trigger at ${String.format(Locale.US, "%.1f", highTempThresholdC)} °C (Requires notification permission)"
                             } else {
-                                "Trigger at ${String.format(Locale.US, "%.1f", settings.highTempThresholdC)} °C"
+                                "Trigger at ${String.format(Locale.US, "%.1f", highTempThresholdC)} °C"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (!hasNotificationPermission && settings.highTempAlertEnabled) {
@@ -668,8 +675,9 @@ fun SettingsScreen(
                 }
                 if (settings.highTempAlertEnabled) {
                     Slider(
-                        value = settings.highTempThresholdC,
-                        onValueChange = { viewModel.updateSettings(settings.copy(highTempThresholdC = it)) },
+                        value = highTempThresholdC,
+                        onValueChange = { highTempThresholdC = it },
+                        onValueChangeFinished = { viewModel.updateSettings(viewModel.settings.value.copy(highTempThresholdC = highTempThresholdC)) },
                         valueRange = 36f..55f,
                         steps = 18
                     )
