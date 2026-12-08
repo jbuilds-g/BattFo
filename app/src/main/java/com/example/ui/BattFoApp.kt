@@ -25,14 +25,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Dashboard
@@ -66,6 +65,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.screens.ChargingScreen
@@ -118,9 +119,8 @@ private fun RowScope.ExpressivePillNavItem(
     )
 
     Box(
-        modifier = Modifier
-            .height(44.dp)
-            .wrapContentWidth()
+        modifier = (if (selected || !showLabel) Modifier.weight(1f) else Modifier.width(56.dp))
+            .height(52.dp)
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
@@ -145,7 +145,7 @@ private fun RowScope.ExpressivePillNavItem(
                 painter = rememberVectorPainter(if (selected) destination.selectedIcon else destination.unselectedIcon),
                 contentDescription = destination.title,
                 tint = { contentColor.value },
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(22.dp)
             )
             AnimatedVisibility(
                 visible = selected && showLabel,
@@ -163,7 +163,7 @@ private fun RowScope.ExpressivePillNavItem(
                 ) + fadeOut()
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     BasicText(
                         text = destination.title,
                         color = { contentColor.value },
@@ -193,8 +193,7 @@ fun BattFoApp(
         }
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val showNavLabels = true
+    Box(modifier = modifier.fillMaxSize()) {
 
         Scaffold(
             topBar = {
@@ -220,6 +219,51 @@ fun BattFoApp(
                         containerColor = MaterialTheme.colorScheme.background
                     )
                 )
+            },
+            bottomBar = {
+                Box(
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    BoxWithConstraints(Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+                        val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold)
+                        val measurer = rememberTextMeasurer()
+                        val widestLabel = remember(measurer, labelStyle) {
+                            BattFoDestination.entries.maxOf { measurer.measure(it.title, labelStyle).size.width }
+                        }
+                        val labelWidth = with(LocalDensity.current) { widestLabel.toDp() }
+                        // Reserve room for the other four tabs, icon, label gap and padding.
+                        val showNavLabels = maxWidth >= 56.dp * (BattFoDestination.entries.size - 1) + 70.dp + labelWidth
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(64.dp)
+                                .testTag("floating_navigation_bar"),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            tonalElevation = 3.dp,
+                            shadowElevation = 10.dp
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BattFoDestination.entries.forEach { destination ->
+                                    ExpressivePillNavItem(
+                                        destination = destination,
+                                        selected = currentDestination == destination,
+                                        showLabel = showNavLabels,
+                                        onClick = { currentDestination = destination }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         ) { innerPadding ->
             Box(
@@ -230,7 +274,6 @@ fun BattFoApp(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(bottom = 76.dp)
                         .widthIn(max = 840.dp)
                         .align(Alignment.TopCenter)
                 ) {
@@ -240,38 +283,6 @@ fun BattFoApp(
                         BattFoDestination.CHARGING -> ChargingScreen(viewModel = viewModel)
                         BattFoDestination.HISTORY -> HistoryScreen(viewModel = viewModel)
                         BattFoDestination.SETTINGS -> SettingsScreen(viewModel = viewModel)
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                        .widthIn(max = 420.dp)
-                        .wrapContentWidth()
-                        .testTag("floating_navigation_bar"),
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    tonalElevation = 3.dp,
-                    shadowElevation = 10.dp
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .wrapContentWidth()
-                            .padding(horizontal = 4.dp, vertical = 3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        BattFoDestination.entries.forEach { destination ->
-                            ExpressivePillNavItem(
-                                destination = destination,
-                                selected = currentDestination == destination,
-                                showLabel = showNavLabels,
-                                onClick = { currentDestination = destination }
-                            )
-                        }
                     }
                 }
             }
