@@ -1,5 +1,15 @@
 package com.example
 
+import android.content.Context
+import android.content.res.Configuration
+import android.util.SizeF
+import android.view.View
+import kotlin.math.roundToInt
+import com.example.model.BatteryTelemetry
+import com.example.model.BatteryStatus
+import com.example.model.PlugType
+import com.example.model.TemperatureUnit
+import com.example.model.UserSettings
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.descendants
@@ -42,7 +52,8 @@ class BatteryOverviewWidgetTest {
         fun labels(medium: Boolean): List<String> {
             val repository = app.batteryRepository
             val reading = runBlocking { repository.readWidgetSample() }
-            val views = BatteryOverviewWidget.layout(app, reading, repository.preferences.settings.value, medium)
+            val size = if (medium) SizeF(300f, 160f) else SizeF(110f, 40f)
+            val views = BatteryOverviewWidget.layout(app, reading, repository.preferences.settings.value, size)
             var labels = emptyList<String>()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 val host = FrameLayout(app)
@@ -57,6 +68,60 @@ class BatteryOverviewWidgetTest {
         assertFalse(small.any { it.startsWith("Updated ") })
         assertTrue(medium.any { it.endsWith("%") })
         assertTrue(medium.any { it.startsWith("Updated ") })
+    }
+
+    @Test
+    fun resizeKeepsCompleteValuesInsideHostAndRevealsAvailableReadings() {
+        val app = ApplicationProvider.getApplicationContext<BattFoApplication>()
+        val reading = BatteryTelemetry(percentage = 100, status = BatteryStatus.CHARGING, plugType = PlugType.AC,
+            temperatureC = 40f, powerWatts = 8.3, estimatedTimeRemainingSeconds = 6120)
+        val sizes = listOf(48 to 40, 55 to 120, 82 to 78, 82 to 80, 82 to 300, 110 to 40,
+            128 to 128, 128 to 280, 175 to 110, 176 to 110, 210 to 109, 210 to 110,
+            400 to 52, 400 to 180)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            for (scale in listOf(1f, 1.5f, 2f)) {
+                val config = Configuration(app.resources.configuration).apply { fontScale = scale }
+                val context = app.createConfigurationContext(config)
+                for ((w, h) in sizes) {
+                    val labels = renderAt(context, SizeF(w.toFloat(), h.toFloat()), reading)
+                    assertTrue("Missing level at ${w}x$h, scale $scale", "100%" in labels)
+                    if (labels.any { it.endsWith(" W") }) assertTrue(labels.any { it.startsWith("Updated ") })
+                    if (scale == 1f && w == 400) {
+                        assertTrue(labels.any { it.startsWith("Full in ") })
+                        assertTrue(labels.any { it.endsWith("°F") })
+                        if (h == 180) assertTrue(labels.any { it.endsWith(" W") })
+                    }
+                }
+                val sparse = renderAt(context, SizeF(300f, 180f), reading.copy(
+                    temperatureC = null, powerWatts = null, estimatedTimeRemainingSeconds = null))
+                assertFalse(sparse.any { it.contains("°") || it.startsWith("Full in") || it.endsWith(" W") })
+                assertTrue("—" in renderAt(context, SizeF(48f, 40f), null))
+            }
+        }
+    }
+
+    private fun renderAt(context: Context, size: SizeF, reading: BatteryTelemetry?): List<String> {
+        val settings = UserSettings(temperatureUnit = TemperatureUnit.FAHRENHEIT)
+        val views = BatteryOverviewWidget.layout(context, reading, settings, size)
+        val host = FrameLayout(context)
+        host.addView(views.apply(context, host))
+        val density = context.resources.displayMetrics.density
+        val width = (size.width * density).roundToInt()
+        val height = (size.height * density).roundToInt()
+        host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        host.layout(0, 0, width, height)
+        val labels = host.descendants.filterIsInstance<TextView>().filter { it.visibility == View.VISIBLE }.toList()
+        for (label in labels) {
+            val bounds = android.graphics.Rect(0, 0, label.width, label.height)
+            host.offsetDescendantRectToMyCoords(label, bounds)
+            val message = "${label.text} at $size and font scale ${context.resources.configuration.fontScale}"
+            assertTrue(message, bounds.left >= 0 && bounds.top >= 0 && bounds.right <= width && bounds.bottom <= height)
+            assertTrue(message, label.paint.measureText(label.text.toString()) <=
+                label.width - label.paddingLeft - label.paddingRight + 1)
+            assertTrue(message, label.layout.height <= label.height - label.paddingTop - label.paddingBottom)
+        }
+        return labels.map { it.text.toString() }
     }
 
     @Test

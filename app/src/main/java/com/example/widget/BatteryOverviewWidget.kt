@@ -12,6 +12,10 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
+import android.graphics.Typeface
+import android.util.TypedValue
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
@@ -69,26 +73,39 @@ class BatteryWidgetReceiver : AppWidgetProvider() {
 }
 
 internal object BatteryOverviewWidget {
+    private val minimum = SizeF(48f, 40f)
+
+    @Suppress("DEPRECATION")
     fun publish(context: Context, ids: IntArray, reading: BatteryTelemetry?, settings: UserSettings) {
-        if (ids.isEmpty()) return
         val manager = AppWidgetManager.getInstance(context)
-        val small = layout(context, reading, settings, false)
-        val medium = layout(context, reading, settings, true)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            manager.updateAppWidget(ids, RemoteViews(mapOf(SizeF(110f, 40f) to small, SizeF(210f, 110f) to medium)))
-        } else {
-            for (id in ids) {
-                val options = manager.getAppWidgetOptions(id)
-                fun fits(widthKey: String, heightKey: String) =
-                    options.getInt(widthKey) >= 210 && options.getInt(heightKey) >= 110
-                val portrait = fits(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
-                val landscape = fits(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-                manager.updateAppWidget(id, RemoteViews(if (landscape) medium else small, if (portrait) medium else small))
+        val layouts = mutableMapOf<SizeF, RemoteViews>()
+        val dials = mutableMapOf<Pair<Int, Int>, Bitmap>()
+        fun render(size: SizeF) = layouts.getOrPut(size) { layout(context, reading, settings, size, dials) }
+
+        for (id in ids) {
+            val options = manager.getAppWidgetOptions(id)
+            val sizes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+                    .orEmpty().distinct().filter { it.width > 0 && it.height > 0 }
+            } else emptyList()
+            val views = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && sizes.size in 1..16) {
+                RemoteViews(sizes.associateWith(::render))
+            } else {
+                fun reportedSize(widthKey: String, heightKey: String) = SizeF(
+                    options.getInt(widthKey).takeIf { it > 0 }?.toFloat() ?: minimum.width,
+                    options.getInt(heightKey).takeIf { it > 0 }?.toFloat() ?: minimum.height
+                )
+                val portrait = reportedSize(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+                val landscape = reportedSize(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                if (portrait == landscape) render(portrait) else RemoteViews(render(landscape), render(portrait))
             }
+            manager.updateAppWidget(id, views)
         }
     }
 
-    internal fun layout(context: Context, reading: BatteryTelemetry?, settings: UserSettings, medium: Boolean): RemoteViews {
+    internal fun layout(context: Context, reading: BatteryTelemetry?, settings: UserSettings, size: SizeF,
+        dials: MutableMap<Pair<Int, Int>, Bitmap> = mutableMapOf()
+    ): RemoteViews {
         val dark = when (settings.themeMode) {
             ThemeMode.SYSTEM -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
             ThemeMode.DARK -> true
@@ -96,7 +113,6 @@ internal object BatteryOverviewWidget {
         }
         val colors = battFoColors(context, dark, settings.useDynamicColor, settings.amoledMode)
         val plugged = reading?.isPluggedIn == true
-        val intent = widgetIntent(context, medium, plugged)
         val status = when {
             reading == null -> "No reading"
             reading.status == BatteryStatus.FULL -> "Full"
@@ -120,56 +136,134 @@ internal object BatteryOverviewWidget {
             reading?.isCharging == true -> colors.onTertiaryContainer
             else -> colors.onPrimaryContainer
         }
-        val coloredPill = !medium && !(dark && settings.amoledMode)
+        val metrics = context.resources.displayMetrics
+        fun dp(value: Float) = (metrics.density * value).roundToInt()
+        fun sp(value: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value.toFloat(), metrics)
+        // Leave a rounding allowance between the launcher's dp options and the inflated views.
+        val width = dp(size.width) - dp(8f) - 2
+        val height = dp(size.height) - dp(4f) - 2
+        val strip = size.height < 80 && (size.width >= size.height || size.height < 56)
+        val side = !strip && height >= dp(72f) && size.width >= 176 && size.width >= size.height * 1.45f
+        val ring = !strip && width >= dp(72f) && height >= dp(72f)
+        val row = strip || side
+        val largeFace = if (side) minOf(size.height - 12, size.width * 0.4f)
+            else minOf(size.width - 12, size.height * 0.56f)
+        val dialDp = if (Build.VERSION.SDK_INT >= 31) largeFace.coerceIn(72f, 120f) else 72f
+        val dial = dp(dialDp)
+        val level = reading?.let { "${it.percentage}%" } ?: "—"
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val condensed = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        fun measure(text: String, textPx: Float, face: Typeface): Pair<Int, Int> {
+            paint.typeface = face
+            paint.textSize = textPx
+            val font = paint.fontMetricsInt
+            return ceil(paint.measureText(text)).toInt() + dp(2f) to (font.bottom - font.top + 2)
+        }
+
+        val levelWidth = if (ring) (dial * .75f).toInt() else width
+        val levelHeight = if (ring) dial / 2 else height
+        val levelSp = (if (ring) 32 else 23) downTo 8
+        val levelSize = levelSp.firstOrNull {
+            val (w, h) = measure(level, sp(it), condensed)
+            w <= levelWidth && h <= levelHeight
+        } ?: 8
+        val (numberWidth, numberHeight) = measure(level, sp(levelSize), condensed)
+        val miniIcon = !ring && numberWidth + dp(24f) <= width && dp(24f) <= height
+        val faceWidth = if (ring) dial else numberWidth + (if (miniIcon) dp(24f) else 0)
+        val faceHeight = if (ring) dial else maxOf(numberHeight, if (miniIcon) dp(24f) else 0)
+        val gap = dp(4f)
+        var freeWidth = if (row) width - faceWidth - gap else width
+        var freeHeight = if (row) height else height - faceHeight - gap
+
+        val coloredPill = strip && !(dark && settings.amoledMode)
         val ink = if (coloredPill) onContainer else accent
-        return RemoteViews(context.packageName, if (medium) R.layout.widget_medium else R.layout.widget_small).apply {
+        val bodyInk = if (coloredPill) onContainer else colors.onSurface
+        val resource = when {
+            strip -> R.layout.widget_small
+            side -> R.layout.widget_medium
+            ring -> R.layout.widget_stack
+            else -> R.layout.widget_narrow
+        }
+        return RemoteViews(context.packageName, resource).apply {
+            val intent = widgetIntent(context, !strip, plugged)
             setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            setViewPadding(R.id.widget_body, dp(4f), dp(2f), dp(4f), dp(2f))
             setInt(R.id.widget_surface, "setColorFilter", (if (coloredPill) container else colors.surface).toArgb())
-            setTextViewText(R.id.widget_level, reading?.let { "${it.percentage}%" } ?: "—")
+            setTextViewText(R.id.widget_level, level)
             setTextColor(R.id.widget_level, ink.toArgb())
-            setTextViewText(R.id.widget_status, status)
-            setTextColor(R.id.widget_status, (if (medium || coloredPill) onContainer else colors.onSurface).toArgb())
+            setTextViewTextSize(R.id.widget_level, TypedValue.COMPLEX_UNIT_PX, sp(levelSize))
             setImageViewResource(R.id.widget_icon, if (reading?.isCharging == true) R.drawable.widget_bolt else R.drawable.widget_cell)
             setInt(R.id.widget_icon, "setColorFilter", ink.toArgb())
-            val track = ink.copy(alpha = 0.20f)
-            setImageViewBitmap(R.id.widget_dial, gauge(reading?.percentage, ink.toArgb(), track.toArgb(), medium))
-            if (medium) {
-                setInt(R.id.widget_chip, "setColorFilter", container.toArgb())
-            }
-            if (medium && reading == null) {
-                for (id in listOf(R.id.widget_estimate, R.id.widget_temperature, R.id.widget_time)) {
-                    setViewVisibility(id, View.GONE)
+            if (!ring) setViewVisibility(R.id.widget_mini_gauge, if (miniIcon) View.VISIBLE else View.GONE)
+            if (ring || miniIcon) {
+                if (ring && Build.VERSION.SDK_INT >= 31) {
+                    setViewLayoutWidth(R.id.widget_face, dialDp, TypedValue.COMPLEX_UNIT_DIP)
+                    setViewLayoutHeight(R.id.widget_face, dialDp, TypedValue.COMPLEX_UNIT_DIP)
                 }
+                val pixels = if (ring) 192 else 64
+                val dialImage = dials.getOrPut(ink.toArgb() to pixels) {
+                    gauge(reading?.percentage, ink.toArgb(), ink.copy(alpha = .2f).toArgb(), pixels)
+                }
+                setImageViewBitmap(R.id.widget_dial, dialImage)
             }
-            if (medium && reading != null) {
-                val estimate = reading.estimatedTimeRemainingSeconds?.takeIf {
+            setViewPadding(R.id.widget_details, if (row) gap else 0, if (row) 0 else gap, 0, 0)
+            removeAllViews(R.id.widget_details)
+            var count = 0
+            fun addMetric(text: String, textSp: Int, color: Int, description: String = text, chip: Boolean = false): Boolean {
+                val (w, h) = measure(text, sp(textSp), Typeface.DEFAULT)
+                val horizontalGap = if (strip && count > 0) dp(8f) else 0
+                val verticalGap = if (!strip && count > 0) dp(3f) else 0
+                val insetX = if (chip) dp(7f) else 0
+                val insetY = if (chip) dp(2f) else 0
+                val usedWidth = w + horizontalGap + 2 * insetX
+                val usedHeight = h + verticalGap + 2 * insetY
+                if (usedWidth > freeWidth || usedHeight > freeHeight) return false
+                val metric = RemoteViews(context.packageName, if (chip) R.layout.widget_state_chip else R.layout.widget_metric)
+                if (chip) metric.setInt(R.id.widget_chip, "setColorFilter", container.toArgb())
+                metric.setTextViewText(R.id.widget_value, text)
+                metric.setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_PX, sp(textSp))
+                metric.setTextColor(R.id.widget_value, color)
+                metric.setContentDescription(R.id.widget_value, description)
+                metric.setViewPadding(R.id.widget_value, horizontalGap + insetX, verticalGap + insetY, insetX, insetY)
+                addView(R.id.widget_details, metric)
+                if (strip) freeWidth -= usedWidth else freeHeight -= usedHeight
+                count++
+                return true
+            }
+
+            if (strip || !addMetric(status, 13, onContainer.toArgb(), chip = true)) {
+                addMetric(status, 13, ink.toArgb())
+            }
+            if (reading != null) {
+                reading.estimatedTimeRemainingSeconds?.takeIf {
                     reading.isCharging || (!plugged && settings.enhancedRuntimeEstimation)
                 }?.let {
                     val duration = BatteryCalculator.formatEstimatedDuration(it)
-                    if (reading.isCharging) "Full in ~$duration" else "Active use  ~$duration"
+                    addMetric(if (reading.isCharging) "Full in ~$duration" else "Active use ~$duration", 13, bodyInk.toArgb())
                 }
-                val temperature = reading.temperatureC?.let {
+                reading.temperatureC?.let {
                     val fahrenheit = settings.temperatureUnit == TemperatureUnit.FAHRENHEIT
-                    String.format(Locale.getDefault(), "%.1f °%s",
+                    val temp = String.format(Locale.getDefault(), "%.1f °%s",
                         if (fahrenheit) it * 9f / 5f + 32f else it, if (fahrenheit) "F" else "C")
+                    addMetric(temp, 13, bodyInk.toArgb(), "Battery temperature $temp")
                 }
-                for ((id, value) in listOf(R.id.widget_estimate to estimate, R.id.widget_temperature to temperature)) {
-                    setViewVisibility(id, if (value == null) View.GONE else View.VISIBLE)
-                    setTextViewText(id, value)
-                    setTextColor(id, colors.onSurface.toArgb())
+                if (!strip) {
+                    val time = DateFormat.getTimeFormat(context).format(Date(reading.timestamp))
+                    val timestampFits = addMetric("Updated $time", 11, colors.onSurfaceVariant.toArgb())
+                    if (timestampFits && reading.isCharging) reading.powerWatts?.let {
+                        val watts = String.format(Locale.getDefault(), "%.1f W", it)
+                        addMetric(watts, 13, bodyInk.toArgb(), "Charging power $watts at $time")
+                    }
                 }
-                setContentDescription(R.id.widget_temperature, temperature?.let { "Battery temperature $it" })
-                setTextViewText(R.id.widget_time, "Updated " + DateFormat.getTimeFormat(context).format(Date(reading.timestamp)))
-                setTextColor(R.id.widget_time, colors.onSurfaceVariant.toArgb())
-                setViewVisibility(R.id.widget_time, View.VISIBLE)
             }
+            setViewVisibility(R.id.widget_details, if (count > 0) View.VISIBLE else View.GONE)
+            setContentDescription(R.id.widget_level, "$level, $status")
         }
     }
 
     // Render only when the widget receives a reading. The launcher displays a static image.
-    private fun gauge(level: Int?, accent: Int, track: Int, medium: Boolean): Bitmap {
-        val pixels = if (medium) 192 else 80
+    private fun gauge(level: Int?, accent: Int, track: Int, pixels: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.scale(pixels / 100f, pixels / 100f)

@@ -38,7 +38,8 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
             android:layout_marginStart="4dp">
             <TextView
                 android:id="@+id/widget_level"
@@ -61,7 +62,7 @@
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
-                android:text="Charging" />
+                android:layout_marginStart="4dp" android:text="Charging" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
