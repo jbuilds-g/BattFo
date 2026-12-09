@@ -79,7 +79,6 @@ android {
 }
 
 dependencies {
-  implementation(libs.androidx.glance.appwidget)
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.compose.material.icons.core)

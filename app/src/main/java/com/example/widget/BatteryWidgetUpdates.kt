@@ -3,7 +3,9 @@ package com.example.widget
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.util.Log
-import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import com.example.BattFoApplication
 import com.example.model.BatteryTelemetry
 import com.example.model.UserSettings
@@ -12,20 +14,43 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** Only observes the existing pipeline while at least one widget is installed. */
 class BatteryWidgetUpdates(private val app: BattFoApplication) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val samples = MutableStateFlow<BatteryTelemetry?>(null)
-    val sample = samples.asStateFlow()
+    private val publishLock = Mutex()
+    private val provider = ComponentName(app, BatteryWidgetReceiver::class.java)
+
+    fun refresh(ids: IntArray, finished: () -> Unit) {
+        scope.launch {
+            try {
+                publishLock.withLock {
+                    val repository = app.batteryRepository
+                    val reading = try {
+                        withTimeoutOrNull(3_000L) { repository.readWidgetSample() }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("BatteryOverview", "Battery reading unavailable", e)
+                        null
+                    }
+                    BatteryOverviewWidget.publish(app, ids, reading, repository.preferences.settings.value)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("BatteryOverview", "Could not publish widget", e)
+            } finally {
+                finished()
+            }
+        }
+    }
+
     private var job: Job? = null
 
     fun restore() {
-        val provider = ComponentName(app, BatteryWidgetReceiver::class.java)
         if (AppWidgetManager.getInstance(app).getAppWidgetIds(provider).isNotEmpty()) start()
     }
 
@@ -33,9 +58,9 @@ class BatteryWidgetUpdates(private val app: BattFoApplication) {
         if (job?.isActive == true) return
         job = scope.launch {
             val repository = app.batteryRepository
+            var previous: BatteryTelemetry? = null
             var previousSettings: UserSettings? = null
             combine(repository.currentTelemetry, repository.preferences.settings, ::Pair).collect { (reading, settings) ->
-                val previous = samples.value
                 val themeOrUnitChanged = previousSettings?.let {
                     it.themeMode != settings.themeMode || it.amoledMode != settings.amoledMode ||
                         it.useDynamicColor != settings.useDynamicColor || it.temperatureUnit != settings.temperatureUnit ||
@@ -43,9 +68,13 @@ class BatteryWidgetUpdates(private val app: BattFoApplication) {
                 } == true
                 previousSettings = settings
                 if (!themeOrUnitChanged && (reading == null || !needsWidgetRefresh(previous, reading))) return@collect
-                samples.value = reading
                 try {
-                    BatteryOverviewWidget().updateAll(app)
+                    publishLock.withLock {
+                        val ids = AppWidgetManager.getInstance(app).getAppWidgetIds(provider)
+                        val sample = if (themeOrUnitChanged) repository.readWidgetSample() else reading
+                        BatteryOverviewWidget.publish(app, ids, sample, settings)
+                        previous = sample
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -58,7 +87,6 @@ class BatteryWidgetUpdates(private val app: BattFoApplication) {
     fun stop() {
         job?.cancel()
         job = null
-        samples.value = null
     }
 }
 

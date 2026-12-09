@@ -2,4 +2,6 @@
     <string name="app_name">BattFo</string>
     <string name="widget_name">Battery Overview</string>
     <string name="widget_description">Battery level and charging state. Resize for temperature, estimates, and reading time.</string>
+    <string name="widget_unknown_level">—</string>
+    <string name="widget_missing_reading">No reading</string>
 </resources>

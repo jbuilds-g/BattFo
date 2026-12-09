@@ -2,10 +2,13 @@ package com.example
 
 import android.widget.FrameLayout
 import android.widget.TextView
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
 import androidx.core.view.descendants
-import androidx.glance.appwidget.compose
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.os.SystemClock
+import androidx.test.filters.SdkSuppress
+import com.example.widget.BatteryWidgetReceiver
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -36,8 +39,10 @@ class BatteryOverviewWidgetTest {
     @Test
     fun rendersFreshReadingInBothLauncherSizes() {
         val app = ApplicationProvider.getApplicationContext<BattFoApplication>()
-        fun labels(size: DpSize): List<String> {
-            val views = runBlocking { BatteryOverviewWidget().compose(app, size = size) }
+        fun labels(medium: Boolean): List<String> {
+            val repository = app.batteryRepository
+            val reading = runBlocking { repository.readWidgetSample() }
+            val views = BatteryOverviewWidget.layout(app, reading, repository.preferences.settings.value, medium)
             var labels = emptyList<String>()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 val host = FrameLayout(app)
@@ -46,11 +51,45 @@ class BatteryOverviewWidgetTest {
             }
             return labels
         }
-        val small = labels(DpSize(120.dp, 54.dp))
-        val medium = labels(DpSize(240.dp, 130.dp))
+        val small = labels(false)
+        val medium = labels(true)
         assertTrue(small.any { it.endsWith("%") })
         assertFalse(small.any { it.startsWith("Updated ") })
         assertTrue(medium.any { it.endsWith("%") })
         assertTrue(medium.any { it.startsWith("Updated ") })
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
+    fun bindingAWidgetPublishesAnActualBatteryLevel() {
+        val app = ApplicationProvider.getApplicationContext<BattFoApplication>()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val manager = AppWidgetManager.getInstance(app)
+        lateinit var host: AppWidgetHost
+        instrumentation.runOnMainSync { host = AppWidgetHost(app, 7143) }
+        val id = host.allocateAppWidgetId()
+        try {
+            val automation = instrumentation.uiAutomation
+            automation.adoptShellPermissionIdentity(android.Manifest.permission.BIND_APPWIDGET)
+            try {
+                assertTrue(manager.bindAppWidgetIdIfAllowed(id, ComponentName(app, BatteryWidgetReceiver::class.java)))
+            } finally {
+                automation.dropShellPermissionIdentity()
+            }
+            val deadline = SystemClock.elapsedRealtime() + 15_000
+            var populated = false
+            while (!populated && SystemClock.elapsedRealtime() < deadline) {
+                instrumentation.runOnMainSync {
+                    val view = host.createView(app, id, manager.getAppWidgetInfo(id))
+                    populated = view.descendants.filterIsInstance<TextView>().any {
+                        it.text.toString().matches(Regex("[0-9]{1,3}%"))
+                    }
+                }
+                if (!populated) SystemClock.sleep(150)
+            }
+            assertTrue("Launcher never received a populated widget", populated)
+        } finally {
+            host.deleteHost()
+        }
     }
 }

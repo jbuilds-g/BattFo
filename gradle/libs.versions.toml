@@ -23,7 +23,6 @@ robolectric = "4.16.1"
 roborazzi = "1.59.0"
 
 [libraries]
-androidx-glance-appwidget = { module = "androidx.glance:glance-appwidget", version = "1.1.1" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
