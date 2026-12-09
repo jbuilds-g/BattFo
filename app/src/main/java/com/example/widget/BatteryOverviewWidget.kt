@@ -4,6 +4,9 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
@@ -101,16 +104,44 @@ internal object BatteryOverviewWidget {
             plugged -> "Plugged in"
             else -> "Unplugged"
         }
+        val low = reading != null && reading.percentage <= 15 && !plugged
+        val accent = when {
+            low -> colors.error
+            reading?.isCharging == true -> colors.tertiary
+            else -> colors.primary
+        }
+        val container = when {
+            low -> colors.errorContainer
+            reading?.isCharging == true -> colors.tertiaryContainer
+            else -> colors.primaryContainer
+        }
+        val onContainer = when {
+            low -> colors.onErrorContainer
+            reading?.isCharging == true -> colors.onTertiaryContainer
+            else -> colors.onPrimaryContainer
+        }
+        val coloredPill = !medium && !(dark && settings.amoledMode)
+        val ink = if (coloredPill) onContainer else accent
         return RemoteViews(context.packageName, if (medium) R.layout.widget_medium else R.layout.widget_small).apply {
             setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            setInt(R.id.widget_surface, "setColorFilter", colors.surface.toArgb())
+            setInt(R.id.widget_surface, "setColorFilter", (if (coloredPill) container else colors.surface).toArgb())
             setTextViewText(R.id.widget_level, reading?.let { "${it.percentage}%" } ?: "—")
-            setTextColor(R.id.widget_level, colors.primary.toArgb())
+            setTextColor(R.id.widget_level, ink.toArgb())
             setTextViewText(R.id.widget_status, status)
-            setTextColor(R.id.widget_status, colors.onSurface.toArgb())
-            setViewVisibility(R.id.widget_progress, if (reading == null) View.GONE else View.VISIBLE)
-            setProgressBar(R.id.widget_progress, 100, reading?.percentage ?: 0, false)
+            setTextColor(R.id.widget_status, (if (medium || coloredPill) onContainer else colors.onSurface).toArgb())
+            setImageViewResource(R.id.widget_icon, if (reading?.isCharging == true) R.drawable.widget_bolt else R.drawable.widget_cell)
+            setInt(R.id.widget_icon, "setColorFilter", ink.toArgb())
+            val track = ink.copy(alpha = 0.20f)
+            setImageViewBitmap(R.id.widget_dial, gauge(reading?.percentage, ink.toArgb(), track.toArgb(), medium))
+            if (medium) {
+                setInt(R.id.widget_chip, "setColorFilter", container.toArgb())
+            }
+            if (medium && reading == null) {
+                for (id in listOf(R.id.widget_estimate, R.id.widget_temperature, R.id.widget_time)) {
+                    setViewVisibility(id, View.GONE)
+                }
+            }
             if (medium && reading != null) {
                 val estimate = reading.estimatedTimeRemainingSeconds?.takeIf {
                     reading.isCharging || (!plugged && settings.enhancedRuntimeEstimation)
@@ -120,7 +151,7 @@ internal object BatteryOverviewWidget {
                 }
                 val temperature = reading.temperatureC?.let {
                     val fahrenheit = settings.temperatureUnit == TemperatureUnit.FAHRENHEIT
-                    String.format(Locale.getDefault(), "Battery temperature  %.1f °%s",
+                    String.format(Locale.getDefault(), "%.1f °%s",
                         if (fahrenheit) it * 9f / 5f + 32f else it, if (fahrenheit) "F" else "C")
                 }
                 for ((id, value) in listOf(R.id.widget_estimate to estimate, R.id.widget_temperature to temperature)) {
@@ -128,10 +159,37 @@ internal object BatteryOverviewWidget {
                     setTextViewText(id, value)
                     setTextColor(id, colors.onSurface.toArgb())
                 }
+                setContentDescription(R.id.widget_temperature, temperature?.let { "Battery temperature $it" })
                 setTextViewText(R.id.widget_time, "Updated " + DateFormat.getTimeFormat(context).format(Date(reading.timestamp)))
                 setTextColor(R.id.widget_time, colors.onSurfaceVariant.toArgb())
                 setViewVisibility(R.id.widget_time, View.VISIBLE)
             }
         }
     }
+
+    // Render only when the widget receives a reading. The launcher displays a static image.
+    private fun gauge(level: Int?, accent: Int, track: Int, medium: Boolean): Bitmap {
+        val pixels = if (medium) 192 else 80
+        val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(pixels / 100f, pixels / 100f)
+        val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 6f
+            strokeCap = Paint.Cap.ROUND
+        }
+        val filled = (level ?: 0).coerceIn(0, 100) * 12f / 100f
+        for (segment in 0 until 12) {
+            val start = 120f + segment * 26f
+            pen.color = track
+            canvas.drawArc(7f, 7f, 93f, 93f, start, 18f, false, pen)
+            val fraction = (filled - segment).coerceIn(0f, 1f)
+            if (fraction > 0f) {
+                pen.color = accent
+                canvas.drawArc(7f, 7f, 93f, 93f, start, fraction * 18f, false, pen)
+            }
+        }
+        return bitmap
+    }
+
 }
