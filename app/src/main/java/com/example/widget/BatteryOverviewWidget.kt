@@ -10,6 +10,8 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -34,7 +36,9 @@ import com.jbuilds.battfo.R
 import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 internal const val OPEN_CHARGING = "com.jbuilds.battfo.widget.CHARGING"
 internal const val OPEN_DASHBOARD = "com.jbuilds.battfo.widget.DASHBOARD"
@@ -197,26 +201,19 @@ internal object BatteryOverviewWidget {
             w <= levelWidth && h <= levelHeight
         } ?: 8
         val (numberWidth, numberHeight) = measure(level, sp(levelSize), condensed)
-        val miniIcon = !ring && numberWidth + dp(24f) <= width && dp(24f) <= usableHeight
-        val faceWidth = if (ring) dial else numberWidth + (if (miniIcon) dp(24f) else 0)
-        val faceHeight = if (ring) dial else maxOf(numberHeight, if (miniIcon) dp(24f) else 0)
+        val miniIcon = !ring && numberWidth + dp(30f) <= width && dp(26f) <= usableHeight
+        val faceWidth = if (ring) dial else numberWidth + (if (miniIcon) dp(30f) else 0)
+        val faceHeight = if (ring) dial else maxOf(numberHeight, if (miniIcon) dp(26f) else 0)
         val gap = dp(6f)
         var freeWidth = if (row) width - faceWidth - gap else width
         var freeHeight = if (row) usableHeight else usableHeight - faceHeight - gap
 
         val amoledDark = dark && settings.amoledMode
-        val coloredPill = strip && !amoledDark
-        val heroCard = ring && !amoledDark
-        val ink = if (coloredPill) onContainer else accent
-        val faceInk = if (heroCard) onContainer else ink
-        val bodyInk = if (coloredPill) onContainer else colors.onSurface
         val cardSurface = if (amoledDark) colors.surface else colors.surfaceContainerLow
+        val trackSurface = if (amoledDark) colors.surfaceVariant else colors.surfaceContainerHighest
         val tileSurface = if (amoledDark) colors.surfaceVariant else colors.surfaceContainerHigh
-        val dialTrack = when {
-            coloredPill || heroCard -> onContainer.copy(alpha = 0.22f)
-            amoledDark -> colors.surfaceVariant
-            else -> colors.surfaceContainerHighest
-        }
+        val ink = accent
+        val bodyInk = colors.onSurface
         val resource = when {
             strip -> R.layout.widget_small
             side -> R.layout.widget_medium
@@ -235,15 +232,31 @@ internal object BatteryOverviewWidget {
                 )
             )
             setViewPadding(R.id.widget_body, dp(4f), dp(2f) + topPad, dp(4f), dp(2f))
-            setInt(android.R.id.background, "setColorFilter", (if (coloredPill) container else cardSurface).toArgb())
-            if (ring) {
-                setInt(R.id.widget_face_bg, "setColorFilter", (if (amoledDark) colors.surfaceVariant else container).toArgb())
+            if (!amoledDark && reading != null && (strip || (ring && !side))) {
+                val radiusPx = if (strip) {
+                    maxOf(width, height).toFloat()
+                } else {
+                    context.resources.getDimension(R.dimen.widget_outer_radius)
+                }
+                setImageViewBitmap(
+                    android.R.id.background,
+                    levelFillBitmap(
+                        widthPx = dp(size.width).coerceAtLeast(48),
+                        heightPx = dp(size.height).coerceAtLeast(40),
+                        radiusPx = radiusPx,
+                        percentage = reading.percentage,
+                        fillColor = container.toArgb(),
+                        trackColor = if (strip) trackSurface.toArgb() else cardSurface.toArgb(),
+                        vertical = !strip
+                    )
+                )
+            } else {
+                setInt(android.R.id.background, "setColorFilter", cardSurface.toArgb())
             }
             if (side || ring) {
                 setViewVisibility(R.id.widget_refresh, if (showRefresh) View.VISIBLE else View.GONE)
                 if (showRefresh) {
-                    val refreshBg = if (amoledDark) colors.surfaceVariant else colors.surfaceContainerHighest
-                    setInt(R.id.widget_refresh_bg, "setColorFilter", refreshBg.toArgb())
+                    setInt(R.id.widget_refresh_bg, "setColorFilter", trackSurface.toArgb())
                     setInt(R.id.widget_refresh_icon, "setColorFilter", colors.onSurfaceVariant.toArgb())
                     val refreshIntent = Intent(context, BatteryWidgetReceiver::class.java).setAction(ACTION_REFRESH)
                     setOnClickPendingIntent(
@@ -258,21 +271,31 @@ internal object BatteryOverviewWidget {
                 }
             }
             setTextViewText(R.id.widget_level, level)
-            setTextColor(R.id.widget_level, faceInk.toArgb())
+            setTextColor(R.id.widget_level, if (strip && !amoledDark) colors.onSurface.toArgb() else ink.toArgb())
             setTextViewTextSize(R.id.widget_level, TypedValue.COMPLEX_UNIT_PX, sp(levelSize))
             setImageViewResource(R.id.widget_icon, if (reading?.isCharging == true) R.drawable.widget_bolt else R.drawable.widget_cell)
-            setInt(R.id.widget_icon, "setColorFilter", faceInk.toArgb())
-            if (!ring) setViewVisibility(R.id.widget_mini_gauge, if (miniIcon) View.VISIBLE else View.GONE)
-            if (ring || miniIcon) {
-                if (ring && Build.VERSION.SDK_INT >= 31) {
+            setInt(R.id.widget_icon, "setColorFilter", onContainer.toArgb())
+            if (ring) {
+                val badge = dials.getOrPut(Triple(container.toArgb(), 0, 72)) {
+                    scallopedBadge(container.toArgb(), 72)
+                }
+                setImageViewBitmap(R.id.widget_icon_badge, badge)
+                val dialImage = dials.getOrPut(Triple(ink.toArgb(), trackSurface.toArgb(), 192)) {
+                    expressiveArcGauge(reading?.percentage, ink.toArgb(), trackSurface.toArgb(), 192)
+                }
+                setImageViewBitmap(R.id.widget_dial, dialImage)
+                if (Build.VERSION.SDK_INT >= 31) {
                     setViewLayoutWidth(R.id.widget_face, dialDp, TypedValue.COMPLEX_UNIT_DIP)
                     setViewLayoutHeight(R.id.widget_face, dialDp, TypedValue.COMPLEX_UNIT_DIP)
                 }
-                val pixels = if (ring) 192 else 64
-                val dialImage = dials.getOrPut(Triple(faceInk.toArgb(), dialTrack.toArgb(), pixels)) {
-                    gauge(reading?.percentage, faceInk.toArgb(), dialTrack.toArgb(), pixels)
+            } else {
+                setViewVisibility(R.id.widget_mini_gauge, if (miniIcon) View.VISIBLE else View.GONE)
+                if (miniIcon) {
+                    val badge = dials.getOrPut(Triple(container.toArgb(), 1, 72)) {
+                        scallopedBadge(container.toArgb(), 72)
+                    }
+                    setImageViewBitmap(R.id.widget_dial, badge)
                 }
-                setImageViewBitmap(R.id.widget_dial, dialImage)
             }
             setViewPadding(R.id.widget_details, if (row) gap else 0, if (row) 0 else gap, 0, 0)
             removeAllViews(R.id.widget_details)
@@ -300,8 +323,9 @@ internal object BatteryOverviewWidget {
             }
 
             if (strip) {
-                if (detailedStatus == status || !addMetric(detailedStatus, 13, ink.toArgb())) {
-                    addMetric(status, 13, ink.toArgb())
+                val stripInk = if (amoledDark) ink.toArgb() else colors.onSurface.toArgb()
+                if (detailedStatus == status || !addMetric(detailedStatus, 13, stripInk)) {
+                    addMetric(status, 13, stripInk)
                 }
             } else {
                 val chipAdded = (detailedStatus != status && addMetric(detailedStatus, 13, onContainer.toArgb(), chip = true)) ||
@@ -431,25 +455,86 @@ internal object BatteryOverviewWidget {
         }
     }
 
-    // Render only when the widget receives a reading. The launcher displays a static image.
-    private fun gauge(level: Int?, accent: Int, track: Int, pixels: Int): Bitmap {
+    // Continuous 270-degree Material 3 Expressive arc gauge.
+    private fun expressiveArcGauge(level: Int?, accent: Int, track: Int, pixels: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.scale(pixels / 100f, pixels / 100f)
         val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 10.5f
+            strokeWidth = 12.5f
             strokeCap = Paint.Cap.ROUND
         }
-        val filled = (level ?: 0).coerceIn(0, 100) * 12f / 100f
-        for (segment in 0 until 12) {
-            val start = 120f + segment * 26f
-            pen.color = track
-            canvas.drawArc(9f, 9f, 91f, 91f, start, 18f, false, pen)
-            val fraction = (filled - segment).coerceIn(0f, 1f)
-            if (fraction > 0f) {
-                pen.color = accent
-                canvas.drawArc(9f, 9f, 91f, 91f, start, fraction * 18f, false, pen)
+        val startAngle = 135f
+        val totalSweep = 270f
+        pen.color = track
+        canvas.drawArc(10f, 10f, 90f, 90f, startAngle, totalSweep, false, pen)
+        val fraction = (level ?: 0).coerceIn(0, 100) / 100f
+        if (fraction > 0f) {
+            pen.color = accent
+            canvas.drawArc(10f, 10f, 90f, 90f, startAngle, totalSweep * fraction, false, pen)
+        }
+        return bitmap
+    }
+
+    // 10-lobed Material 3 Expressive scalloped badge.
+    private fun scallopedBadge(color: Int, pixels: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val cx = pixels / 2f
+        val cy = pixels / 2f
+        val baseRadius = pixels * 0.48f
+        val path = Path()
+        val steps = 120
+        for (i in 0 until steps) {
+            val theta = (2.0 * Math.PI * i / steps).toFloat()
+            val r = baseRadius * (0.87f + 0.13f * cos(10f * theta))
+            val x = cx + r * cos(theta)
+            val y = cy + r * sin(theta)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            this.color = color
+        }
+        canvas.drawPath(path, paint)
+        return bitmap
+    }
+
+    // Proportional Material 3 Expressive fill card (horizontal pill for 2x1, vertical level fill for 2x2).
+    private fun levelFillBitmap(
+        widthPx: Int,
+        heightPx: Int,
+        radiusPx: Float,
+        percentage: Int,
+        fillColor: Int,
+        trackColor: Int,
+        vertical: Boolean
+    ): Bitmap {
+        val scale = minOf(1f, 320f / maxOf(widthPx, heightPx))
+        val w = (widthPx * scale).roundToInt().coerceAtLeast(16)
+        val h = (heightPx * scale).roundToInt().coerceAtLeast(16)
+        val r = radiusPx * scale
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val clip = Path().apply {
+            addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Path.Direction.CW)
+        }
+        canvas.clipPath(clip)
+        canvas.drawColor(trackColor)
+        val fraction = percentage.coerceIn(0, 100) / 100f
+        if (fraction > 0f) {
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = fillColor
+            }
+            if (vertical) {
+                val top = h * (1f - fraction)
+                canvas.drawRect(0f, top, w.toFloat(), h.toFloat(), fillPaint)
+            } else {
+                val right = w * fraction
+                canvas.drawRoundRect(RectF(0f, 0f, right, h.toFloat()), r, r, fillPaint)
             }
         }
         return bitmap
