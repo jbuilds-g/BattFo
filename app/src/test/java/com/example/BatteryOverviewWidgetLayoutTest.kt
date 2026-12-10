@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.test.core.app.ApplicationProvider
+import com.example.model.BatteryHealth
 import com.example.model.BatteryStatus
 import com.example.model.BatteryTelemetry
 import com.example.model.PlugType
@@ -37,8 +38,14 @@ class BatteryOverviewWidgetLayoutTest {
         percentage = 100,
         status = BatteryStatus.CHARGING,
         plugType = PlugType.AC,
+        health = BatteryHealth.GOOD,
+        voltageMv = 4210,
         temperatureC = 40f,
+        currentNowMa = 1850,
         powerWatts = 8.3,
+        chargeCounterUah = 3_420_000L,
+        cycleCount = 142,
+        thermalStatus = "Nominal",
         estimatedTimeRemainingSeconds = 6120
     )
 
@@ -72,7 +79,9 @@ class BatteryOverviewWidgetLayoutTest {
             210 to 110,
             250 to 52,   // Wide strip
             400 to 52,   // Extreme wide & short
-            400 to 180   // Wide & tall card
+            400 to 180,  // Wide & tall card
+            400 to 260,  // Large M3 Expressive card with metric tiles
+            250 to 250   // Large square card
         )
 
         for (scale in listOf(1f, 1.5f, 2f)) {
@@ -145,6 +154,27 @@ class BatteryOverviewWidgetLayoutTest {
         )
         assertTrue("78%" in withoutEstimate)
         assertFalse(withoutEstimate.any { it.startsWith("Active use ") })
+    }
+
+    @Test
+    fun largeCardRevealsRichTelemetryTilesWhenSpaceAllows() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val labels = renderAndVerifyBounds(
+            context = app,
+            size = SizeF(400f, 260f),
+            reading = fullChargingReading,
+            settings = UserSettings(temperatureUnit = TemperatureUnit.FAHRENHEIT)
+        )
+        assertTrue("100%" in labels)
+        assertTrue(labels.any { it.startsWith("Charging") })
+        assertTrue(labels.any { it.startsWith("Full in ") })
+        assertTrue(labels.any { it.endsWith("°F") })
+        assertTrue(labels.any { it.endsWith(" W") })
+        assertTrue(labels.any { it.endsWith(" mA") })
+        assertTrue(labels.any { it.endsWith(" V") })
+        assertTrue(labels.any { it.endsWith(" mAh") })
+        assertTrue("Good" in labels)
+        assertTrue(labels.any { it.startsWith("Updated ") })
     }
 
     @Test

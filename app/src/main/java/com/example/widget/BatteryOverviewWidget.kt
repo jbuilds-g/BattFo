@@ -23,8 +23,10 @@ import androidx.compose.ui.graphics.toArgb
 import com.example.BattFoApplication
 import com.example.MainActivity
 import com.example.data.telemetry.BatteryCalculator
+import com.example.model.BatteryHealth
 import com.example.model.BatteryStatus
 import com.example.model.BatteryTelemetry
+import com.example.model.PlugType
 import com.example.model.TemperatureUnit
 import com.example.model.ThemeMode
 import com.example.model.UserSettings
@@ -120,6 +122,18 @@ internal object BatteryOverviewWidget {
             plugged -> "Plugged in"
             else -> "Unplugged"
         }
+        val plugLabel = when (reading?.plugType) {
+            PlugType.AC -> "AC"
+            PlugType.USB -> "USB"
+            PlugType.WIRELESS -> "Wireless"
+            PlugType.DOCK -> "Dock"
+            PlugType.UNPLUGGED, null -> null
+        }
+        val detailedStatus = when {
+            reading?.isCharging == true && plugLabel != null -> "Charging · $plugLabel"
+            plugged && reading?.status != BatteryStatus.FULL && plugLabel != null -> "Plugged · $plugLabel"
+            else -> status
+        }
         val low = reading != null && reading.percentage <= 15 && !plugged
         val accent = when {
             low -> colors.error
@@ -146,9 +160,9 @@ internal object BatteryOverviewWidget {
         val side = !strip && height >= dp(72f) && size.width >= 176 && size.width >= size.height * 1.45f
         val ring = !strip && width >= dp(72f) && height >= dp(72f)
         val row = strip || side
-        val largeFace = if (side) minOf(size.height - 12, size.width * 0.4f)
-            else minOf(size.width - 12, size.height * 0.56f)
-        val dialDp = if (Build.VERSION.SDK_INT >= 31) largeFace.coerceIn(72f, 120f) else 72f
+        val largeFace = if (side) minOf(size.height - 16, size.width * 0.38f)
+            else minOf(size.width - 12, size.height * 0.50f)
+        val dialDp = if (Build.VERSION.SDK_INT >= 31) largeFace.coerceIn(72f, 136f) else 72f
         val dial = dp(dialDp)
         val level = reading?.let { "${it.percentage}%" } ?: "—"
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -178,6 +192,8 @@ internal object BatteryOverviewWidget {
         val coloredPill = strip && !(dark && settings.amoledMode)
         val ink = if (coloredPill) onContainer else accent
         val bodyInk = if (coloredPill) onContainer else colors.onSurface
+        val cardSurface = if (dark && settings.amoledMode) colors.surface else colors.surfaceContainerLow
+        val tileSurface = if (dark && settings.amoledMode) colors.surfaceVariant else colors.surfaceContainerHigh
         val resource = when {
             strip -> R.layout.widget_small
             side -> R.layout.widget_medium
@@ -189,7 +205,7 @@ internal object BatteryOverviewWidget {
             setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             setViewPadding(R.id.widget_body, dp(4f), dp(2f), dp(4f), dp(2f))
-            setInt(R.id.widget_surface, "setColorFilter", (if (coloredPill) container else colors.surface).toArgb())
+            setInt(R.id.widget_surface, "setColorFilter", (if (coloredPill) container else cardSurface).toArgb())
             setTextViewText(R.id.widget_level, level)
             setTextColor(R.id.widget_level, ink.toArgb())
             setTextViewTextSize(R.id.widget_level, TypedValue.COMPLEX_UNIT_PX, sp(levelSize))
@@ -232,8 +248,14 @@ internal object BatteryOverviewWidget {
                 return true
             }
 
-            if (strip || !addMetric(status, 13, onContainer.toArgb(), chip = true)) {
-                addMetric(status, 13, ink.toArgb())
+            if (strip) {
+                if (detailedStatus == status || !addMetric(detailedStatus, 13, ink.toArgb())) {
+                    addMetric(status, 13, ink.toArgb())
+                }
+            } else {
+                val chipAdded = (detailedStatus != status && addMetric(detailedStatus, 13, onContainer.toArgb(), chip = true)) ||
+                    addMetric(status, 13, onContainer.toArgb(), chip = true)
+                if (!chipAdded) addMetric(status, 13, ink.toArgb())
             }
             if (reading != null) {
                 reading.estimatedTimeRemainingSeconds?.takeIf {
@@ -242,18 +264,101 @@ internal object BatteryOverviewWidget {
                     val duration = BatteryCalculator.formatEstimatedDuration(it)
                     addMetric(if (reading.isCharging) "Full in ~$duration" else "Active use ~$duration", 13, bodyInk.toArgb())
                 }
-                reading.temperatureC?.let {
+                val tempText = reading.temperatureC?.let {
                     val fahrenheit = settings.temperatureUnit == TemperatureUnit.FAHRENHEIT
-                    val temp = String.format(Locale.getDefault(), "%.1f °%s",
+                    String.format(Locale.getDefault(), "%.1f °%s",
                         if (fahrenheit) it * 9f / 5f + 32f else it, if (fahrenheit) "F" else "C")
-                    addMetric(temp, 13, bodyInk.toArgb(), "Battery temperature $temp")
                 }
-                if (!strip) {
+                if (strip) {
+                    tempText?.let { addMetric(it, 13, bodyInk.toArgb(), "Battery temperature $it") }
+                    reading.voltageMv?.let {
+                        val volts = String.format(Locale.getDefault(), "%.2f V", it / 1000.0)
+                        addMetric(volts, 13, bodyInk.toArgb(), "Battery voltage $volts")
+                    }
+                } else {
                     val time = DateFormat.getTimeFormat(context).format(Date(reading.timestamp))
-                    val timestampFits = addMetric("Updated $time", 11, colors.onSurfaceVariant.toArgb())
-                    if (timestampFits && reading.isCharging) reading.powerWatts?.let {
-                        val watts = String.format(Locale.getDefault(), "%.1f W", it)
-                        addMetric(watts, 13, bodyInk.toArgb(), "Charging power $watts at $time")
+                    val timestampText = "Updated $time"
+                    val (tsWidth, tsHeight) = measure(timestampText, sp(11), Typeface.DEFAULT)
+                    val timestampFitsWidth = tsWidth <= freeWidth
+
+                    val tileGap = dp(6f)
+                    val rowGap = dp(6f)
+                    val colWidth = (freeWidth - tileGap) / 2
+                    val tilePadX = dp(8f)
+                    val tilePadY = dp(5f)
+                    val mediumFace = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    val boldFace = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    val labelH = measure("TEMP", sp(10), mediumFace).second
+                    val valueH = measure("88.8 °F", sp(13), boldFace).second
+                    val tileHeight = labelH + dp(2f) + valueH + 2 * tilePadY
+                    val tsReserved = if (timestampFitsWidth) tsHeight + dp(4f) else 0
+
+                    val canUseTiles = freeWidth >= dp(156f) && colWidth >= dp(74f) &&
+                        freeHeight >= tileHeight + rowGap + tsReserved
+
+                    if (canUseTiles) {
+                        val tiles = buildDetailTiles(reading, tempText, includePower = !reading.isCharging || timestampFitsWidth)
+                            .filter { tile ->
+                                measure(tile.label, sp(10), mediumFace).first + 2 * tilePadX <= colWidth &&
+                                    measure(tile.value, sp(13), boldFace).first + 2 * tilePadX <= colWidth
+                            }
+                        var rowsAdded = 0
+                        for (pair in tiles.chunked(2)) {
+                            val neededH = tileHeight + rowGap
+                            if (freeHeight - tsReserved < neededH) break
+                            val rowViews = RemoteViews(context.packageName, R.layout.widget_tile_row).apply {
+                                setViewPadding(R.id.widget_tile_row, 0, rowGap, 0, 0)
+                            }
+                            pair.forEachIndexed { index, tile ->
+                                val tileView = RemoteViews(context.packageName, R.layout.widget_tile).apply {
+                                    setInt(R.id.widget_tile_bg, "setColorFilter", tileSurface.toArgb())
+                                    setTextViewText(R.id.widget_tile_label, tile.label)
+                                    setTextViewTextSize(R.id.widget_tile_label, TypedValue.COMPLEX_UNIT_PX, sp(10))
+                                    setTextColor(R.id.widget_tile_label, colors.onSurfaceVariant.toArgb())
+                                    setTextViewText(R.id.widget_value, tile.value)
+                                    setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_PX, sp(13))
+                                    setTextColor(R.id.widget_value, bodyInk.toArgb())
+                                    setContentDescription(R.id.widget_value, tile.description)
+                                    setViewPadding(R.id.widget_tile_content, tilePadX, tilePadY, tilePadX, tilePadY)
+                                }
+                                rowViews.addView(R.id.widget_tile_row, tileView)
+                                if (index == 0 && pair.size == 2) {
+                                    rowViews.addView(R.id.widget_tile_row, RemoteViews(context.packageName, R.layout.widget_tile_spacer_gap))
+                                } else if (pair.size == 1) {
+                                    rowViews.addView(R.id.widget_tile_row, RemoteViews(context.packageName, R.layout.widget_tile_spacer_gap))
+                                    rowViews.addView(R.id.widget_tile_row, RemoteViews(context.packageName, R.layout.widget_tile_spacer))
+                                }
+                            }
+                            addView(R.id.widget_details, rowViews)
+                            freeHeight -= neededH
+                            rowsAdded++
+                            count++
+                        }
+                        if (rowsAdded > 0 || timestampFitsWidth) {
+                            addMetric(timestampText, 11, colors.onSurfaceVariant.toArgb())
+                        }
+                    } else {
+                        tempText?.let { addMetric(it, 13, bodyInk.toArgb(), "Battery temperature $it") }
+                        val timestampFits = addMetric(timestampText, 11, colors.onSurfaceVariant.toArgb())
+                        if (timestampFits && reading.isCharging) reading.powerWatts?.let {
+                            val watts = String.format(Locale.getDefault(), "%.1f W", it)
+                            addMetric(watts, 13, bodyInk.toArgb(), "Charging power $watts at $time")
+                        }
+                        reading.voltageMv?.let {
+                            val volts = String.format(Locale.getDefault(), "%.2f V", it / 1000.0)
+                            addMetric(volts, 12, colors.onSurfaceVariant.toArgb(), "Battery voltage $volts")
+                        }
+                        (reading.currentNowMa ?: reading.currentAverageMa)?.let { ma ->
+                            val formatted = String.format(Locale.getDefault(), "%+d mA", ma)
+                            addMetric(formatted, 12, colors.onSurfaceVariant.toArgb(), "Battery current $formatted")
+                        }
+                        reading.chargeCounterMah?.let { mah ->
+                            val formatted = String.format(Locale.getDefault(), "%,d mAh", mah)
+                            addMetric(formatted, 12, colors.onSurfaceVariant.toArgb(), "Remaining charge $formatted")
+                        }
+                        formatHealth(reading.health)?.let { healthLabel ->
+                            addMetric("Health: $healthLabel", 12, colors.onSurfaceVariant.toArgb())
+                        }
                     }
                 }
             }
@@ -284,6 +389,52 @@ internal object BatteryOverviewWidget {
             }
         }
         return bitmap
+    }
+
+    private data class MetricTile(val label: String, val value: String, val description: String)
+
+    private fun buildDetailTiles(reading: BatteryTelemetry, tempText: String?, includePower: Boolean): List<MetricTile> {
+        val tiles = mutableListOf<MetricTile>()
+        tempText?.let { tiles += MetricTile("TEMP", it, "Battery temperature $it") }
+        if (includePower) {
+            reading.powerWatts?.let {
+                val watts = String.format(Locale.getDefault(), "%.1f W", it)
+                tiles += MetricTile("POWER", watts, if (reading.isCharging) "Charging power $watts" else "Power draw $watts")
+            }
+        }
+        (reading.currentNowMa ?: reading.currentAverageMa)?.let { ma ->
+            val current = String.format(Locale.getDefault(), "%+d mA", ma)
+            tiles += MetricTile("CURRENT", current, "Battery current $current")
+        }
+        reading.voltageMv?.let { mv ->
+            val volts = String.format(Locale.getDefault(), "%.2f V", mv / 1000.0)
+            tiles += MetricTile("VOLTAGE", volts, "Battery voltage $volts")
+        }
+        reading.chargeCounterMah?.let { mah ->
+            val charge = String.format(Locale.getDefault(), "%,d mAh", mah)
+            tiles += MetricTile("CHARGE", charge, "Remaining charge $charge")
+        }
+        formatHealth(reading.health)?.let { healthLabel ->
+            tiles += MetricTile("HEALTH", healthLabel, "Battery health $healthLabel")
+        }
+        reading.cycleCount?.let { cycles ->
+            val text = "$cycles"
+            tiles += MetricTile("CYCLES", text, "Battery cycle count $cycles")
+        }
+        reading.thermalStatus?.takeIf { it.isNotBlank() }?.let { thermal ->
+            tiles += MetricTile("THERMAL", thermal, "Thermal status $thermal")
+        }
+        return tiles
+    }
+
+    private fun formatHealth(health: BatteryHealth): String? = when (health) {
+        BatteryHealth.GOOD -> "Good"
+        BatteryHealth.OVERHEAT -> "Overheat"
+        BatteryHealth.COLD -> "Cold"
+        BatteryHealth.OVER_VOLTAGE -> "Over voltage"
+        BatteryHealth.DEAD -> "Dead"
+        BatteryHealth.UNSPECIFIED_FAILURE -> "Failure"
+        BatteryHealth.UNKNOWN -> null
     }
 
 }
