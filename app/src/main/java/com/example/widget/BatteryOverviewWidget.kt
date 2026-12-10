@@ -60,7 +60,7 @@ class BatteryWidgetReceiver : AppWidgetProvider() {
 
     private fun refresh(context: Context, ids: IntArray) {
         val pending = goAsync()
-        (context.applicationContext as BattFoApplication).widgetUpdates.refresh(ids) { pending.finish() }
+        (context.applicationContext as BattFoApplication).widgetUpdates.refresh(ids) { pending?.finish() }
     }
 
     override fun onEnabled(context: Context) {
