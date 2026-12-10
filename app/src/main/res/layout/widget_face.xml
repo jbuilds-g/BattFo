@@ -4,25 +4,39 @@
     android:layout_width="72dp"
     android:layout_height="72dp">
     <ImageView
-        android:id="@+id/widget_dial"
+        android:id="@+id/widget_face_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:importantForAccessibility="no" />
-    <TextView
-        android:id="@+id/widget_level"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:fontFamily="sans-serif-condensed"
-        android:includeFontPadding="false"
-        android:singleLine="true"
-        android:text="@string/widget_unknown_level"
-        android:textSize="20sp"
-        android:textStyle="bold" />
-    <ImageView
-        android:id="@+id/widget_icon"
-        android:layout_width="14dp"
-        android:layout_height="14dp"
-        android:layout_gravity="bottom|center_horizontal" android:importantForAccessibility="no"
-        android:src="@drawable/widget_cell" />
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_tile_surface" />
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:padding="5dp">
+        <ImageView
+            android:id="@+id/widget_dial"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no" />
+        <TextView
+            android:id="@+id/widget_level"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:fontFamily="sans-serif-condensed"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
+            android:singleLine="true"
+            android:text="@string/widget_unknown_level"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+        <ImageView
+            android:id="@+id/widget_icon"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_gravity="bottom|center_horizontal"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_cell" />
+    </FrameLayout>
 </FrameLayout>
