@@ -2,9 +2,10 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:clipToOutline="true">
     <ImageView
-        android:id="@+id/widget_surface"
+        android:id="@android:id/background"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
@@ -27,4 +28,13 @@
             android:gravity="center_horizontal"
             android:orientation="vertical" />
     </LinearLayout>
+    <ImageView
+        android:id="@+id/widget_refresh"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:contentDescription="@string/widget_refresh_description"
+        android:padding="14dp"
+        android:src="@drawable/widget_refresh"
+        android:visibility="gone" />
 </FrameLayout>

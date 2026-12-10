@@ -6,6 +6,8 @@
     android:targetCellHeight="1"
     android:minResizeWidth="48dp"
     android:minResizeHeight="40dp"
+    android:maxResizeWidth="530dp"
+    android:maxResizeHeight="450dp"
     android:initialLayout="@layout/widget_small"
     android:previewLayout="@layout/widget_preview"
     android:description="@string/widget_description"

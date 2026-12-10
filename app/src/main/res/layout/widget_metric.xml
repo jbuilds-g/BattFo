@@ -3,5 +3,6 @@
     android:id="@+id/widget_value"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
+    android:fontFeatureSettings="tnum"
     android:includeFontPadding="false"
     android:singleLine="true" />

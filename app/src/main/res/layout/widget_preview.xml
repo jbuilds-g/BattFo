@@ -1,10 +1,11 @@
-<?xml version="1.0" ?>
+<?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:clipToOutline="true">
     <ImageView
-        android:id="@+id/widget_surface"
+        android:id="@android:id/background"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
@@ -50,6 +51,7 @@
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-condensed"
+                android:fontFeatureSettings="tnum"
                 android:textStyle="bold"
                 android:text="78%"
                 android:layout_gravity="center" />
@@ -62,7 +64,8 @@
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
-                android:layout_marginStart="4dp" android:text="Charging" />
+                android:layout_marginStart="4dp"
+                android:text="Charging" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

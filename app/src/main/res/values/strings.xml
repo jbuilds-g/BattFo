@@ -4,4 +4,5 @@
     <string name="widget_description">Battery level and charging state. Resize for temperature, estimates, and reading time.</string>
     <string name="widget_unknown_level">—</string>
     <string name="widget_missing_reading">No reading</string>
+    <string name="widget_refresh_description">Refresh battery telemetry</string>
 </resources>

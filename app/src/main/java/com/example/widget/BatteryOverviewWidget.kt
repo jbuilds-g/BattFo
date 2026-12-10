@@ -3,20 +3,19 @@ package com.example.widget
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.content.Intent
-import android.content.res.Configuration
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
-import android.graphics.Typeface
-import android.util.TypedValue
-import kotlin.math.ceil
-import kotlin.math.roundToInt
 import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
@@ -34,9 +33,12 @@ import com.example.ui.theme.battFoColors
 import com.jbuilds.battfo.R
 import java.util.Date
 import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 internal const val OPEN_CHARGING = "com.jbuilds.battfo.widget.CHARGING"
 internal const val OPEN_DASHBOARD = "com.jbuilds.battfo.widget.DASHBOARD"
+internal const val ACTION_REFRESH = "com.jbuilds.battfo.widget.REFRESH"
 
 internal fun widgetIntent(context: Context, medium: Boolean, plugged: Boolean): Intent =
     Intent(context, MainActivity::class.java)
@@ -53,11 +55,15 @@ class BatteryWidgetReceiver : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED || intent.action == ACTION_REFRESH) {
             val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(android.content.ComponentName(context, javaClass))
+            val ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS)
+                ?.takeIf { it.isNotEmpty() }
+                ?: manager.getAppWidgetIds(ComponentName(context, javaClass))
             if (ids.isNotEmpty()) refresh(context, ids)
-        } else super.onReceive(context, intent)
+        } else {
+            super.onReceive(context, intent)
+        }
     }
 
     private fun refresh(context: Context, ids: IntArray) {
@@ -81,7 +87,7 @@ internal object BatteryOverviewWidget {
     fun publish(context: Context, ids: IntArray, reading: BatteryTelemetry?, settings: UserSettings) {
         val manager = AppWidgetManager.getInstance(context)
         val layouts = mutableMapOf<SizeF, RemoteViews>()
-        val dials = mutableMapOf<Pair<Int, Int>, Bitmap>()
+        val dials = mutableMapOf<Triple<Int, Int, Int>, Bitmap>()
         fun render(size: SizeF) = layouts.getOrPut(size) { layout(context, reading, settings, size, dials) }
 
         for (id in ids) {
@@ -105,8 +111,12 @@ internal object BatteryOverviewWidget {
         }
     }
 
-    internal fun layout(context: Context, reading: BatteryTelemetry?, settings: UserSettings, size: SizeF,
-        dials: MutableMap<Pair<Int, Int>, Bitmap> = mutableMapOf()
+    internal fun layout(
+        context: Context,
+        reading: BatteryTelemetry?,
+        settings: UserSettings,
+        size: SizeF,
+        dials: MutableMap<Triple<Int, Int, Int>, Bitmap> = mutableMapOf()
     ): RemoteViews {
         val dark = when (settings.themeMode) {
             ThemeMode.SYSTEM -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -160,12 +170,17 @@ internal object BatteryOverviewWidget {
         val side = !strip && height >= dp(72f) && size.width >= 176 && size.width >= size.height * 1.45f
         val ring = !strip && width >= dp(72f) && height >= dp(72f)
         val row = strip || side
+        val showRefresh = !strip && (side || ring) && width >= dp(200f) && height >= dp(190f)
+        val topPad = if (showRefresh) dp(18f) else 0
+        val usableHeight = height - topPad
         val largeFace = if (side) minOf(size.height - 16, size.width * 0.38f)
-            else minOf(size.width - 12, size.height * 0.50f)
+            else minOf(size.width - 12, size.height * 0.48f)
         val dialDp = if (Build.VERSION.SDK_INT >= 31) largeFace.coerceIn(72f, 136f) else 72f
         val dial = dp(dialDp)
         val level = reading?.let { "${it.percentage}%" } ?: "—"
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            fontFeatureSettings = "tnum"
+        }
         val condensed = Typeface.create("sans-serif-condensed", Typeface.BOLD)
         fun measure(text: String, textPx: Float, face: Typeface): Pair<Int, Int> {
             paint.typeface = face
@@ -175,25 +190,30 @@ internal object BatteryOverviewWidget {
         }
 
         val levelWidth = if (ring) (dial * .75f).toInt() else width
-        val levelHeight = if (ring) dial / 2 else height
+        val levelHeight = if (ring) dial / 2 else usableHeight
         val levelSp = (if (ring) 32 else 23) downTo 8
         val levelSize = levelSp.firstOrNull {
             val (w, h) = measure(level, sp(it), condensed)
             w <= levelWidth && h <= levelHeight
         } ?: 8
         val (numberWidth, numberHeight) = measure(level, sp(levelSize), condensed)
-        val miniIcon = !ring && numberWidth + dp(24f) <= width && dp(24f) <= height
+        val miniIcon = !ring && numberWidth + dp(24f) <= width && dp(24f) <= usableHeight
         val faceWidth = if (ring) dial else numberWidth + (if (miniIcon) dp(24f) else 0)
         val faceHeight = if (ring) dial else maxOf(numberHeight, if (miniIcon) dp(24f) else 0)
         val gap = dp(4f)
         var freeWidth = if (row) width - faceWidth - gap else width
-        var freeHeight = if (row) height else height - faceHeight - gap
+        var freeHeight = if (row) usableHeight else usableHeight - faceHeight - gap
 
         val coloredPill = strip && !(dark && settings.amoledMode)
         val ink = if (coloredPill) onContainer else accent
         val bodyInk = if (coloredPill) onContainer else colors.onSurface
         val cardSurface = if (dark && settings.amoledMode) colors.surface else colors.surfaceContainerLow
         val tileSurface = if (dark && settings.amoledMode) colors.surfaceVariant else colors.surfaceContainerHigh
+        val dialTrack = when {
+            coloredPill -> onContainer.copy(alpha = 0.22f)
+            dark && settings.amoledMode -> colors.surfaceVariant
+            else -> colors.surfaceContainerHighest
+        }
         val resource = when {
             strip -> R.layout.widget_small
             side -> R.layout.widget_medium
@@ -202,10 +222,33 @@ internal object BatteryOverviewWidget {
         }
         return RemoteViews(context.packageName, resource).apply {
             val intent = widgetIntent(context, !strip, plugged)
-            setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, 0, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            setViewPadding(R.id.widget_body, dp(4f), dp(2f), dp(4f), dp(2f))
-            setInt(R.id.widget_surface, "setColorFilter", (if (coloredPill) container else cardSurface).toArgb())
+            setOnClickPendingIntent(
+                R.id.widget_root,
+                PendingIntent.getActivity(
+                    context,
+                    0,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+            setViewPadding(R.id.widget_body, dp(4f), dp(2f) + topPad, dp(4f), dp(2f))
+            setInt(android.R.id.background, "setColorFilter", (if (coloredPill) container else cardSurface).toArgb())
+            if (side || ring) {
+                setViewVisibility(R.id.widget_refresh, if (showRefresh) View.VISIBLE else View.GONE)
+                if (showRefresh) {
+                    setInt(R.id.widget_refresh, "setColorFilter", colors.onSurfaceVariant.toArgb())
+                    val refreshIntent = Intent(context, BatteryWidgetReceiver::class.java).setAction(ACTION_REFRESH)
+                    setOnClickPendingIntent(
+                        R.id.widget_refresh,
+                        PendingIntent.getBroadcast(
+                            context,
+                            1,
+                            refreshIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        )
+                    )
+                }
+            }
             setTextViewText(R.id.widget_level, level)
             setTextColor(R.id.widget_level, ink.toArgb())
             setTextViewTextSize(R.id.widget_level, TypedValue.COMPLEX_UNIT_PX, sp(levelSize))
@@ -218,8 +261,8 @@ internal object BatteryOverviewWidget {
                     setViewLayoutHeight(R.id.widget_face, dialDp, TypedValue.COMPLEX_UNIT_DIP)
                 }
                 val pixels = if (ring) 192 else 64
-                val dialImage = dials.getOrPut(ink.toArgb() to pixels) {
-                    gauge(reading?.percentage, ink.toArgb(), ink.copy(alpha = .2f).toArgb(), pixels)
+                val dialImage = dials.getOrPut(Triple(ink.toArgb(), dialTrack.toArgb(), pixels)) {
+                    gauge(reading?.percentage, ink.toArgb(), dialTrack.toArgb(), pixels)
                 }
                 setImageViewBitmap(R.id.widget_dial, dialImage)
             }
@@ -230,7 +273,7 @@ internal object BatteryOverviewWidget {
                 val (w, h) = measure(text, sp(textSp), Typeface.DEFAULT)
                 val horizontalGap = if (strip && count > 0) dp(8f) else 0
                 val verticalGap = if (!strip && count > 0) dp(3f) else 0
-                val insetX = if (chip) dp(7f) else 0
+                val insetX = if (chip) dp(8f) else 0
                 val insetY = if (chip) dp(2f) else 0
                 val usedWidth = w + horizontalGap + 2 * insetX
                 val usedHeight = h + verticalGap + 2 * insetY
@@ -266,8 +309,12 @@ internal object BatteryOverviewWidget {
                 }
                 val tempText = reading.temperatureC?.let {
                     val fahrenheit = settings.temperatureUnit == TemperatureUnit.FAHRENHEIT
-                    String.format(Locale.getDefault(), "%.1f °%s",
-                        if (fahrenheit) it * 9f / 5f + 32f else it, if (fahrenheit) "F" else "C")
+                    String.format(
+                        Locale.getDefault(),
+                        "%.1f °%s",
+                        if (fahrenheit) it * 9f / 5f + 32f else it,
+                        if (fahrenheit) "F" else "C"
+                    )
                 }
                 if (strip) {
                     tempText?.let { addMetric(it, 13, bodyInk.toArgb(), "Battery temperature $it") }
@@ -282,13 +329,14 @@ internal object BatteryOverviewWidget {
                     val timestampFitsWidth = tsWidth <= freeWidth
 
                     val tileGap = dp(6f)
-                    val rowGap = dp(6f)
+                    val rowGap = dp(4f)
                     val colWidth = (freeWidth - tileGap) / 2
                     val tilePadX = dp(8f)
-                    val tilePadY = dp(5f)
+                    val tilePadY = dp(4f)
+                    val labelSp = 11
                     val mediumFace = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     val boldFace = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    val labelH = measure("TEMP", sp(10), mediumFace).second
+                    val labelH = measure("TEMP", sp(labelSp), mediumFace).second
                     val valueH = measure("88.8 °F", sp(13), boldFace).second
                     val tileHeight = labelH + dp(2f) + valueH + 2 * tilePadY
                     val tsReserved = if (timestampFitsWidth) tsHeight + dp(4f) else 0
@@ -297,11 +345,16 @@ internal object BatteryOverviewWidget {
                         freeHeight >= tileHeight + rowGap + tsReserved
 
                     if (canUseTiles) {
-                        val tiles = buildDetailTiles(reading, tempText, includePower = !reading.isCharging || timestampFitsWidth)
-                            .filter { tile ->
-                                measure(tile.label, sp(10), mediumFace).first + 2 * tilePadX <= colWidth &&
-                                    measure(tile.value, sp(13), boldFace).first + 2 * tilePadX <= colWidth
-                            }
+                        val tiles = buildDetailTiles(
+                            reading = reading,
+                            tempText = tempText,
+                            includePower = !reading.isCharging || timestampFitsWidth,
+                            colors = colors,
+                            amoledDark = dark && settings.amoledMode
+                        ).filter { tile ->
+                            measure(tile.label, sp(labelSp), mediumFace).first + 2 * tilePadX <= colWidth &&
+                                measure(tile.value, sp(13), boldFace).first + 2 * tilePadX <= colWidth
+                        }
                         var rowsAdded = 0
                         for (pair in tiles.chunked(2)) {
                             val neededH = tileHeight + rowGap
@@ -311,13 +364,13 @@ internal object BatteryOverviewWidget {
                             }
                             pair.forEachIndexed { index, tile ->
                                 val tileView = RemoteViews(context.packageName, R.layout.widget_tile).apply {
-                                    setInt(R.id.widget_tile_bg, "setColorFilter", tileSurface.toArgb())
+                                    setInt(R.id.widget_tile_bg, "setColorFilter", tile.bgColor ?: tileSurface.toArgb())
                                     setTextViewText(R.id.widget_tile_label, tile.label)
-                                    setTextViewTextSize(R.id.widget_tile_label, TypedValue.COMPLEX_UNIT_PX, sp(10))
-                                    setTextColor(R.id.widget_tile_label, colors.onSurfaceVariant.toArgb())
+                                    setTextViewTextSize(R.id.widget_tile_label, TypedValue.COMPLEX_UNIT_PX, sp(labelSp))
+                                    setTextColor(R.id.widget_tile_label, tile.labelColor ?: colors.onSurfaceVariant.toArgb())
                                     setTextViewText(R.id.widget_value, tile.value)
                                     setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_PX, sp(13))
-                                    setTextColor(R.id.widget_value, bodyInk.toArgb())
+                                    setTextColor(R.id.widget_value, tile.valueColor ?: bodyInk.toArgb())
                                     setContentDescription(R.id.widget_value, tile.description)
                                     setViewPadding(R.id.widget_tile_content, tilePadX, tilePadY, tilePadX, tilePadY)
                                 }
@@ -374,32 +427,63 @@ internal object BatteryOverviewWidget {
         canvas.scale(pixels / 100f, pixels / 100f)
         val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 6f
+            strokeWidth = 7.5f
             strokeCap = Paint.Cap.ROUND
         }
         val filled = (level ?: 0).coerceIn(0, 100) * 12f / 100f
         for (segment in 0 until 12) {
             val start = 120f + segment * 26f
             pen.color = track
-            canvas.drawArc(7f, 7f, 93f, 93f, start, 18f, false, pen)
+            canvas.drawArc(8f, 8f, 92f, 92f, start, 18f, false, pen)
             val fraction = (filled - segment).coerceIn(0f, 1f)
             if (fraction > 0f) {
                 pen.color = accent
-                canvas.drawArc(7f, 7f, 93f, 93f, start, fraction * 18f, false, pen)
+                canvas.drawArc(8f, 8f, 92f, 92f, start, fraction * 18f, false, pen)
             }
         }
         return bitmap
     }
 
-    private data class MetricTile(val label: String, val value: String, val description: String)
+    private data class MetricTile(
+        val label: String,
+        val value: String,
+        val description: String,
+        val bgColor: Int? = null,
+        val valueColor: Int? = null,
+        val labelColor: Int? = null
+    )
 
-    private fun buildDetailTiles(reading: BatteryTelemetry, tempText: String?, includePower: Boolean): List<MetricTile> {
+    private fun buildDetailTiles(
+        reading: BatteryTelemetry,
+        tempText: String?,
+        includePower: Boolean,
+        colors: androidx.compose.material3.ColorScheme,
+        amoledDark: Boolean
+    ): List<MetricTile> {
         val tiles = mutableListOf<MetricTile>()
-        tempText?.let { tiles += MetricTile("TEMP", it, "Battery temperature $it") }
+        val tempAlert = !amoledDark && reading.temperatureC != null && (reading.temperatureC >= 40f || reading.temperatureC <= 5f)
+        tempText?.let {
+            tiles += MetricTile(
+                label = "TEMP",
+                value = it,
+                description = "Battery temperature $it",
+                bgColor = if (tempAlert) colors.errorContainer.toArgb() else null,
+                valueColor = if (tempAlert) colors.onErrorContainer.toArgb() else null,
+                labelColor = if (tempAlert) colors.onErrorContainer.toArgb() else null
+            )
+        }
         if (includePower) {
             reading.powerWatts?.let {
                 val watts = String.format(Locale.getDefault(), "%.1f W", it)
-                tiles += MetricTile("POWER", watts, if (reading.isCharging) "Charging power $watts" else "Power draw $watts")
+                val highlightPower = !amoledDark && reading.isCharging
+                tiles += MetricTile(
+                    label = "POWER",
+                    value = watts,
+                    description = if (reading.isCharging) "Charging power $watts" else "Power draw $watts",
+                    bgColor = if (highlightPower) colors.secondaryContainer.toArgb() else null,
+                    valueColor = if (highlightPower) colors.onSecondaryContainer.toArgb() else null,
+                    labelColor = if (highlightPower) colors.onSecondaryContainer.toArgb() else null
+                )
             }
         }
         (reading.currentNowMa ?: reading.currentAverageMa)?.let { ma ->
@@ -436,5 +520,4 @@ internal object BatteryOverviewWidget {
         BatteryHealth.UNSPECIFIED_FAILURE -> "Failure"
         BatteryHealth.UNKNOWN -> null
     }
-
 }
