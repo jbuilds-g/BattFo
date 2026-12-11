@@ -153,11 +153,11 @@ class BatteryOverviewWidgetLayoutTest {
     }
 
     @Test
-    fun largeCardRevealsRichTelemetryTilesWhenSpaceAllows() {
+    fun maximumSizeRevealsAllAvailableTelemetryCards() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val labels = renderAndVerifyBounds(
             context = app,
-            size = SizeF(400f, 260f),
+            size = SizeF(530f, 450f),
             reading = fullChargingReading,
             settings = UserSettings(temperatureUnit = TemperatureUnit.FAHRENHEIT)
         )
@@ -169,7 +169,9 @@ class BatteryOverviewWidgetLayoutTest {
         assertTrue(labels.any { it.endsWith(" mA") })
         assertTrue(labels.any { it.endsWith(" V") })
         assertTrue(labels.any { it.endsWith(" mAh") })
-        assertTrue("Health" in labels && "Good" in labels)
+        assertTrue("Missing health card: $labels", "Health" in labels && "Good" in labels)
+        assertTrue("Missing cycles card: $labels", "Cycles" in labels && "142" in labels)
+        assertTrue("Missing thermal card: $labels", "Thermal" in labels && "Nominal" in labels)
         assertTrue(labels.any { it.startsWith("8.3 W · ") && it.substringAfter(" · ").isNotBlank() })
     }
 
@@ -184,7 +186,9 @@ class BatteryOverviewWidgetLayoutTest {
         val short = labelsAt(195f)
         val tall = labelsAt(300f)
         assertEquals(titles.take(2), short.filter { it in titles })
-        assertEquals(titles, tall.filter { it in titles })
+        val expandedCards = tall.filter { it in titles }
+        assertTrue("Expected additional cards after resizing: $tall", expandedCards.size > 2)
+        assertEquals("Changed card priority after resizing: $tall", titles.take(expandedCards.size), expandedCards)
         for (labels in listOf(short, tall)) {
             assertTrue(labels.any { it.startsWith("3.1 W · ") })
             assertFalse(labels.any { it.startsWith("Updated ") })

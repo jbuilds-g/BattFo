@@ -179,7 +179,10 @@ internal object BatteryOverviewWidget {
             paint.typeface = face
             paint.textSize = sp(sizeSp)
             val font = paint.fontMetricsInt
-            return ceil(paint.measureText(text)).toInt() + dp(2f) to (font.bottom - font.top + 2)
+            // The widget TextViews disable font padding. Top/bottom include padding
+            // above ascent and below descent, which adds up across stacked cards.
+            val lineHeight = font.descent - font.ascent + 2
+            return ceil(paint.measureText(text)).toInt() + dp(2f) to lineHeight
         }
 
         val amoledDark = dark && settings.amoledMode
