@@ -1,10 +1,20 @@
-# BattFo
+<div align="center">
+  <img src="BattFo_icon.png" alt="BattFo icon" width="128" />
+  <h1>BattFo</h1>
 
-> A lightweight, privacy-focused Android battery monitor.
+[![License: AGPL v3](https://img.shields.io/badge/License-MIT-blue.svg)](https://www.gnu.org/licenses/agpl-3.0.html)
+![Version](https://img.shields.io/github/v/release/jbuilds-g/BattFo?logo=github&label=Release&cacheSeconds=3600)
+![Platform: Android](https://img.shields.io/badge/Platform-Web%20%7C%20Extension-brightgreen)
+![downloads](https://img.shields.io/github/downloads/jbuilds-g/BattFo/total?logo=github&label=Downloads&cacheSeconds=3600)
+![Stars](https://img.shields.io/github/stars/jbuilds-g/BattFo)
+
+<p><em>A lightweight, privacy-focused Android battery monitor.</em></p>
 
 BattFo is a modern Android battery monitoring app designed to make battery telemetry easy to understand without the bloat found in typical battery-monitoring and "battery optimizer" apps.
 
 Built with **Material 3 Expressive**, BattFo focuses on real device telemetry, useful history, charging information, and a clean native Android experience.
+
+</div>
 
 ## Features
 
@@ -26,14 +36,14 @@ Built with **Material 3 Expressive**, BattFo focuses on real device telemetry, u
 - No unnecessary permissions
 - No battery optimizer or RAM-cleaning gimmicks
 
-## Screenshots
-
-_Coming soon._
+---
 
 ## Requirements
 
 - Android 7.0 (API 24) or newer
 - Some battery metrics depend on device hardware and Android/OEM support.
+
+---
 
 ## Download
 
@@ -45,6 +55,8 @@ Choose the APK matching your device architecture:
 - `armeabi-v7a` - Older 32-bit ARM devices
 - `x86_64` - Compatible x86 devices and emulators
 - `universal` - Supports all included architectures
+
+---
 
 ## Building
 
@@ -61,6 +73,8 @@ On Windows:
 
     .\gradlew.bat assembleDebug
 
+---
+
 ## Tech Stack
 
 - Kotlin
@@ -71,19 +85,15 @@ On Windows:
 - Kotlin Coroutines
 - Android BatteryManager APIs
 
+---
+
 ## Privacy
 
 BattFo is designed to keep battery data on your device.
 
 The app does not require an account or cloud synchronization to provide its core functionality.
 
-## Philosophy
-
-BattFo is a **battery monitor, not a battery optimizer**.
-
-It doesn't pretend to magically improve battery life, clean RAM, kill apps, or provide fake "AI-powered" battery health scores.
-
-If Android cannot provide reliable information for a metric, BattFo does not fabricate it.
+---
 
 ## Contributing
 
@@ -91,14 +101,15 @@ Contributions, bug reports, and improvements are welcome.
 
 Please open an issue or pull request on GitHub.
 
+---
+
 ## License
 
 BattFo is licensed under the **MIT License**.
 
 See [LICENSE](LICENSE) for the full license text.
 
-## Status
+---
 
-BattFo is currently in active development.
-
-**Current version: v1.0.0**
+> [!NOTE]
+> The core logic and application code were generated with **AI** under my supervision and direction.
