@@ -167,9 +167,8 @@ internal object BatteryOverviewWidget {
         val metrics = context.resources.displayMetrics
         fun dp(value: Float) = (metrics.density * value).roundToInt()
         fun sp(value: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value.toFloat(), metrics)
-        // Leave a rounding allowance between the launcher's dp options and the inflated views.
-        val width = dp(size.width) - dp(8f) - 2
-        val height = dp(size.height) - dp(4f) - 2
+        val totalW = dp(size.width) - 4
+        val totalH = dp(size.height) - 4
         val level = reading?.let { "${it.percentage}%" } ?: "—"
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { fontFeatureSettings = "tnum" }
         val condensed = Typeface.create("sans-serif-condensed", Typeface.BOLD)
@@ -181,7 +180,7 @@ internal object BatteryOverviewWidget {
             val font = paint.fontMetricsInt
             // The widget TextViews disable font padding. Top/bottom include padding
             // above ascent and below descent, which adds up across stacked cards.
-            val lineHeight = font.descent - font.ascent + 2
+            val lineHeight = maxOf(font.descent - font.ascent + dp(3f).coerceAtLeast(4), font.bottom - font.top)
             return ceil(paint.measureText(text)).toInt() + dp(2f) to lineHeight
         }
 
@@ -192,7 +191,7 @@ internal object BatteryOverviewWidget {
         val ink = accent
         val bodyInk = colors.onSurface
         val detailedStatusWidth = measure(detailedStatus, 13, Typeface.DEFAULT).first
-        val levelMetrics = (8..32).associateWith { measure(level, it, condensed) }
+        val levelMetrics = (8..40).associateWith { measure(level, it, condensed) }
         val details = mutableListOf<Detail>()
         fun line(value: String, description: String = value, font: Int = 13, tile: MetricTile? = null) {
             val (w, h) = measure(value, font, Typeface.DEFAULT)
@@ -222,28 +221,30 @@ internal object BatteryOverviewWidget {
             }
             line("Updated $sampledAt", font = 11)
         }
-        val tileHeight = measure("Temperature", 11, mediumFace).second + dp(2f) +
+        val minTileHeight = measure("Temperature", 11, mediumFace).second + dp(2f) +
             measure("88.8 °F", 13, boldFace).second + 2 * dp(6f)
-        // Leave breathing room at everyday sizes. Growing the widget unlocks additional cards.
-        val cardLimit = when {
-            size.height < 220f -> 2
-            size.height < 250f -> 4
-            else -> 8
-        }
         val gap = dp(6f)
+        val refreshSize = dp(48f)
+        val canShowRefresh = totalW >= dp(140f) && totalH >= dp(120f)
         val preferredStrip = size.height < 80 && (size.width >= size.height || size.height < 56)
         val preferredSide = size.width >= size.height * 1.45f
         var best: Fit? = null
-        fun consider(shape: Shape, dialDp: Float, top: Int, end: Int, mini: Boolean) {
+        fun consider(shape: Shape, dialDp: Float, showRefresh: Boolean, mini: Boolean) {
             val row = shape == Shape.STRIP || shape == Shape.SIDE
             val ring = shape == Shape.SIDE || shape == Shape.STACK
+            val padX = if (ring) dp(8f) else dp(4f)
+            val padY = if (ring) dp(8f) else dp(2f)
             val dial = dp(dialDp)
-            val usableHeight = height - top
-            val usableWidth = width - end
+            val topReserve = if (showRefresh && shape == Shape.STACK && dial > totalW - 2 * refreshSize) {
+                (refreshSize - padY).coerceAtLeast(0)
+            } else 0
+            val usableWidth = totalW - 2 * padX
+            val usableHeight = totalH - 2 * padY - topReserve
+            if (usableWidth <= 0 || usableHeight <= 0) return
             if (ring && (dial > usableWidth || dial > usableHeight)) return
             val numberWidth = if (ring) (dial * .68f).toInt() else usableWidth - dp(if (mini) 30f else 4f)
             val numberHeight = if (ring) dial / 2 else usableHeight
-            val levelSize = ((if (ring) 32 else 23) downTo 8).firstOrNull {
+            val levelSize = ((if (ring) 40 else 23) downTo 8).firstOrNull {
                 val (w, h) = levelMetrics.getValue(it)
                 w <= numberWidth && h <= numberHeight
             } ?: return
@@ -254,46 +255,52 @@ internal object BatteryOverviewWidget {
             val spaceW = if (row) usableWidth - faceWidth - gap else usableWidth
             var spaceH = if (row) usableHeight else usableHeight - faceHeight - gap
             var remainingW = spaceW
+            var usedH = 0
             val rows = mutableListOf<DetailRow>()
             // A higher-priority reading outweighs every combination of lower-priority readings.
             var score = 0
-            var cards = 0
             var showsSampleTime = false
             val strip = shape == Shape.STRIP
-            val halfWidth = (spaceW - gap) / 2
             for ((index, detail) in details.withIndex()) {
                 val tile = detail.tile
+                val rowGap = if (!strip && rows.isNotEmpty()) gap else 0
+                val inCorner = showRefresh && shape == Shape.SIDE && (padY + usedH + rowGap) < refreshSize
+                val rowSpaceW = if (inCorner) (spaceW - refreshSize).coerceAtLeast(0) else spaceW
+                val rowHalfW = (rowSpaceW - gap) / 2
                 // In a one-line widget the level, state and optional estimate are enough.
-                if (tile != null && (strip || cards >= cardLimit || detail.tileWidth > spaceW)) continue
+                if (tile != null && (strip || detail.tileWidth > rowSpaceW)) continue
                 if (detail.font == 11 && (strip || showsSampleTime)) continue
                 val previousRow = rows.lastOrNull()
-                val pair = tile != null && detail.tileWidth <= halfWidth && previousRow?.tiles == true &&
-                    previousRow.items.size == 1 && previousRow.items.first().tileWidth <= halfWidth
+                val pairInCorner = previousRow?.tiles == true && previousRow.items.size == 1 && previousRow.endReserved
+                val pairHalfW = if (pairInCorner) ((spaceW - refreshSize).coerceAtLeast(0) - gap) / 2 else rowHalfW
+                val pair = tile != null && detail.tileWidth <= pairHalfW && previousRow?.tiles == true &&
+                    previousRow.items.size == 1 && previousRow.items.first().tileWidth <= pairHalfW &&
+                    (!inCorner || previousRow.endReserved)
                 val stripGap = if (strip && rows.isNotEmpty()) dp(8f) else 0
-                val rowGap = if (!strip && rows.isNotEmpty()) gap else 0
                 val chip = index == 0 && shape != Shape.STRIP
                 val insetX = if (chip) dp(8f) else 0
                 val insetY = if (chip) dp(2f) else 0
-                val itemH = if (tile != null) tileHeight else detail.height + 2 * insetY
+                val itemH = if (tile != null) minTileHeight else detail.height + 2 * insetY
                 if (!pair && (itemH + rowGap > spaceH ||
-                    (tile == null && detail.width + 2 * insetX + stripGap > remainingW))) continue
+                    (tile == null && detail.width + 2 * insetX + stripGap > (if (strip) remainingW else rowSpaceW)))) continue
                 if (pair) {
                     rows.last().items.add(detail)
                 } else {
-                    rows += DetailRow(mutableListOf(detail), tile != null, chip, rowGap, stripGap)
+                    rows += DetailRow(mutableListOf(detail), tile != null, chip, rowGap, stripGap, inCorner)
                     if (shape == Shape.STRIP) remainingW -= detail.width + stripGap
-                    else spaceH -= itemH + rowGap
+                    else {
+                        spaceH -= itemH + rowGap
+                        usedH += itemH + rowGap
+                    }
                 }
-                if (tile != null) {
-                    cards++
-                    if (tile.showsSampleTime) showsSampleTime = true
-                }
+                if (tile != null && tile.showsSampleTime) showsSampleTime = true
                 score = score or (1 shl (details.lastIndex - index))
             }
             val statusRow = rows.firstOrNull()
             if (detailedStatus != status && statusRow != null && statusRow.items.first() == details.first()) {
+                val rowAvail = if (statusRow.endReserved) (spaceW - refreshSize).coerceAtLeast(0) else spaceW
                 val widthAvailable = if (shape == Shape.STRIP) remainingW + details.first().width
-                    else spaceW - 2 * dp(8f)
+                    else rowAvail - 2 * dp(8f)
                 if (detailedStatusWidth <= widthAvailable) {
                     statusRow.items[0] = details.first().copy(value = detailedStatus, description = detailedStatus, width = detailedStatusWidth)
                 }
@@ -302,10 +309,10 @@ internal object BatteryOverviewWidget {
                 Shape.STRIP -> preferredStrip
                 Shape.SIDE -> !preferredStrip && preferredSide
                 Shape.STACK -> !preferredStrip && !preferredSide
-                Shape.NARROW -> !preferredStrip && width < dp(72f)
+                Shape.NARROW -> !preferredStrip && totalW < dp(72f)
             }
-            val candidate = Fit(shape, dialDp, top, end, mini, levelSize, rows, score,
-                (if (top + end > 0) 100 else 0) + (if (preferred) 40 else 0) +
+            val candidate = Fit(shape, dialDp, padX, padY, topReserve, usableWidth, usableHeight, showRefresh, mini, levelSize, rows, score,
+                (if (showRefresh) 100 else 0) + (if (preferred) 40 else 0) +
                     (if (ring) 20 else 0) + (if (rows.any { it.tiles }) 10 else 0) + (if (mini) 1 else 0))
             val old = best
             if (old == null || candidate.score > old.score || (candidate.score == old.score &&
@@ -316,27 +323,50 @@ internal object BatteryOverviewWidget {
         for (shape in Shape.entries) {
             if (preferredStrip && shape != Shape.STRIP) continue
             if (shape == Shape.SIDE || shape == Shape.STACK) {
-                if (width < dp(72f) || height < dp(72f)) continue
-                val ideal = if (shape == Shape.SIDE) minOf(size.height - 16, size.width * .38f)
-                    else minOf(size.width - 12, size.height * .48f)
-                val dialsDp = if (Build.VERSION.SDK_INT >= 31) listOf(72f, ideal.coerceIn(72f, 136f)).distinct() else listOf(72f)
-                val gutters = if (width >= dp(140f) && height >= dp(120f)) {
-                    listOf(0 to 0, dp(48f) to 0, 0 to dp(48f))
-                } else listOf(0 to 0)
-                for (dial in dialsDp) for ((top, end) in gutters) {
-                    consider(shape, dial, top, end, mini = false)
+                if (totalW < dp(72f) || totalH < dp(72f)) continue
+                val usableWidthDp = (totalW - 2 * dp(8f)) / metrics.density
+                val usableHeightDp = (totalH - 2 * dp(8f)) / metrics.density
+                val ideal = if (shape == Shape.SIDE) minOf(usableHeightDp, usableWidthDp * .40f)
+                    else minOf(usableWidthDp, usableHeightDp * .48f)
+                val dialsDp = if (Build.VERSION.SDK_INT >= 31) {
+                    buildList {
+                        add(72f)
+                        add(ideal.coerceIn(72f, 220f))
+                        if (shape == Shape.STACK && canShowRefresh) {
+                            val clearCornerDp = ((totalW - 2 * refreshSize) / metrics.density).coerceIn(72f, 220f)
+                            add(minOf(ideal.coerceIn(72f, 220f), clearCornerDp))
+                        }
+                    }.distinct()
+                } else listOf(72f)
+                val refreshOptions = if (canShowRefresh) listOf(true, false) else listOf(false)
+                for (dial in dialsDp) for (refresh in refreshOptions) {
+                    consider(shape, dial, refresh, mini = false)
                 }
             } else {
-                consider(shape, 0f, 0, 0, mini = true)
-                consider(shape, 0f, 0, 0, mini = false)
+                consider(shape, 0f, false, mini = true)
+                consider(shape, 0f, false, mini = false)
             }
         }
-        val fit = best ?: Fit(Shape.STRIP, 0f, 0, 0, false, 8, emptyList(), 0, 0)
+        val fit = best ?: Fit(Shape.STRIP, 0f, dp(4f), dp(2f), 0, totalW - 2 * dp(4f), totalH - 2 * dp(2f), false, false, 8, emptyList(), 0, 0)
         val side = fit.shape == Shape.SIDE
         val strip = fit.shape == Shape.STRIP
         val ring = side || fit.shape == Shape.STACK
         val row = side || strip
-        val showRefresh = fit.topPad + fit.endPad > 0
+        val showRefresh = fit.showRefresh
+        val tileRowCount = fit.rows.count { it.tiles }
+        val baseDetailsH = fit.rows.sumOf { metricRow ->
+            (if (metricRow.tiles) minTileHeight else metricRow.items.single().height + if (metricRow.chip) 2 * dp(2f) else 0) + metricRow.gapY
+        }
+        val availDetailsH = if (side) fit.usableHeight else (fit.usableHeight - dp(fit.dialDp) - gap).coerceAtLeast(0)
+        val extraDetailsH = (availDetailsH - baseDetailsH - dp(4f) - fit.rows.size * 2).coerceAtLeast(0)
+        val actualTileHeight = if (Build.VERSION.SDK_INT >= 31 && tileRowCount > 0) {
+            val maxTileH = minOf(dp(84f), minTileHeight * 2)
+            (minTileHeight + extraDetailsH / tileRowCount).coerceAtMost(maxTileH)
+        } else minTileHeight
+        val actualDetailsH = fit.rows.sumOf { metricRow ->
+            (if (metricRow.tiles) actualTileHeight else metricRow.items.single().height + if (metricRow.chip) 2 * dp(2f) else 0) + metricRow.gapY
+        }
+        val detailsTop = fit.padY + (fit.usableHeight - actualDetailsH) / 2
         val resource = when (fit.shape) {
             Shape.STRIP -> R.layout.widget_small
             Shape.SIDE -> R.layout.widget_medium
@@ -355,12 +385,10 @@ internal object BatteryOverviewWidget {
                 )
             )
             val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-            val leftPad = dp(4f) + if (rtl) fit.endPad else 0
-            val rightPad = dp(4f) + if (rtl) 0 else fit.endPad
-            setViewPadding(R.id.widget_body, leftPad, dp(2f) + fit.topPad, rightPad, dp(2f))
+            setViewPadding(R.id.widget_body, fit.padX, fit.padY + fit.topReserve, fit.padX, fit.padY)
             if (!amoledDark && reading != null && (strip || (ring && !side))) {
                 val radiusPx = if (strip) {
-                    maxOf(width, height).toFloat()
+                    maxOf(totalW, totalH).toFloat()
                 } else {
                     context.resources.getDimension(R.dimen.widget_outer_radius)
                 }
@@ -425,14 +453,22 @@ internal object BatteryOverviewWidget {
             }
             setViewPadding(R.id.widget_details, if (row) gap else 0, if (row) 0 else gap, 0, 0)
             removeAllViews(R.id.widget_details)
+            var currentRowY = detailsTop
             for (metricRow in fit.rows) {
+                val rowH = if (metricRow.tiles) actualTileHeight else metricRow.items.single().height + if (metricRow.chip) 2 * dp(2f) else 0
+                val reserveEnd = if (showRefresh && side && (currentRowY + metricRow.gapY) < refreshSize) refreshSize else 0
+                val rowPadLeft = if (rtl) reserveEnd else 0
+                val rowPadRight = if (rtl) 0 else reserveEnd
                 if (metricRow.tiles) {
                     val rowViews = RemoteViews(context.packageName, R.layout.widget_tile_row).apply {
-                        setViewPadding(R.id.widget_tile_row, 0, metricRow.gapY, 0, 0)
+                        setViewPadding(R.id.widget_tile_row, rowPadLeft, metricRow.gapY, rowPadRight, 0)
                     }
                     metricRow.items.forEachIndexed { index, item ->
                         val tile = requireNotNull(item.tile)
                         val tileView = RemoteViews(context.packageName, R.layout.widget_tile).apply {
+                            if (Build.VERSION.SDK_INT >= 31 && actualTileHeight > minTileHeight) {
+                                setViewLayoutHeight(R.id.widget_tile, actualTileHeight.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                            }
                             if (tile.pill) {
                                 setImageViewResource(R.id.widget_tile_bg, R.drawable.widget_pill)
                             }
@@ -468,9 +504,19 @@ internal object BatteryOverviewWidget {
                     metric.setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_PX, sp(item.font))
                     metric.setTextColor(R.id.widget_value, color.toArgb())
                     metric.setContentDescription(R.id.widget_value, item.description)
-                    metric.setViewPadding(R.id.widget_value, metricRow.gapX + insetX, metricRow.gapY + insetY, insetX, insetY)
-                    addView(R.id.widget_details, metric)
+                    if (strip) {
+                        metric.setViewPadding(R.id.widget_value, metricRow.gapX + insetX, metricRow.gapY + insetY, insetX, insetY)
+                        addView(R.id.widget_details, metric)
+                    } else {
+                        metric.setViewPadding(R.id.widget_value, insetX, insetY, insetX, insetY)
+                        val rowContainer = RemoteViews(context.packageName, R.layout.widget_detail_row).apply {
+                            setViewPadding(R.id.widget_detail_row, rowPadLeft, metricRow.gapY, rowPadRight, 0)
+                            addView(R.id.widget_detail_row, metric)
+                        }
+                        addView(R.id.widget_details, rowContainer)
+                    }
                 }
+                currentRowY += rowH + metricRow.gapY
             }
             setViewVisibility(R.id.widget_details, if (fit.rows.isEmpty()) View.GONE else View.VISIBLE)
             setContentDescription(R.id.widget_level, "$level, $status")
@@ -485,11 +531,13 @@ internal object BatteryOverviewWidget {
     )
 
     private data class DetailRow(
-        val items: MutableList<Detail>, val tiles: Boolean, val chip: Boolean, val gapY: Int, val gapX: Int
+        val items: MutableList<Detail>, val tiles: Boolean, val chip: Boolean, val gapY: Int, val gapX: Int,
+        val endReserved: Boolean = false
     )
 
     private data class Fit(
-        val shape: Shape, val dialDp: Float, val topPad: Int, val endPad: Int, val mini: Boolean, val levelSize: Int,
+        val shape: Shape, val dialDp: Float, val padX: Int, val padY: Int, val topReserve: Int,
+        val usableWidth: Int, val usableHeight: Int, val showRefresh: Boolean, val mini: Boolean, val levelSize: Int,
         val rows: List<DetailRow>, val score: Int, val style: Int
     )
 
