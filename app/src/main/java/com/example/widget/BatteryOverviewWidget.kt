@@ -357,7 +357,14 @@ internal object BatteryOverviewWidget {
         val baseDetailsH = fit.rows.sumOf { metricRow ->
             (if (metricRow.tiles) minTileHeight else metricRow.items.single().height + if (metricRow.chip) 2 * dp(2f) else 0) + metricRow.gapY
         }
-        val availDetailsH = if (side) fit.usableHeight else (fit.usableHeight - dp(fit.dialDp) - gap).coerceAtLeast(0)
+        // Use the same face height as consider(): compact vertical layouts have
+        // a percentage/mini-gauge face even though their dialDp is zero.
+        val faceHeight = if (ring) dp(fit.dialDp) else maxOf(
+            levelMetrics.getValue(fit.levelSize).second,
+            if (fit.mini) dp(26f) else 0
+        )
+        val availDetailsH = if (row) fit.usableHeight else
+            (fit.usableHeight - faceHeight - gap).coerceAtLeast(0)
         val extraDetailsH = (availDetailsH - baseDetailsH - dp(4f) - fit.rows.size * 2).coerceAtLeast(0)
         val actualTileHeight = if (Build.VERSION.SDK_INT >= 31 && tileRowCount > 0) {
             val maxTileH = minOf(dp(84f), minTileHeight * 2)
