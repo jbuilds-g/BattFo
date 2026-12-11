@@ -96,7 +96,11 @@ class BatteryOverviewWidgetLayoutTest {
                 )
                 assertTrue("Missing 100% at ${w}x$h, scale $scale", "100%" in labels)
                 if (scale == 1f && w == 400) {
-                    assertTrue("Missing measured watts at ${w}x$h: $labels", labels.any { it.startsWith("8.3 W · ") })
+                    if (h < 80) {
+                        assertFalse("Unexpected telemetry in one-line widget: $labels", labels.any { it.contains(" W · ") })
+                    } else {
+                        assertTrue("Missing power card at ${w}x$h: $labels", "Power" in labels && labels.any { it.startsWith("8.3 W · ") })
+                    }
                     assertTrue("Missing estimate at ${w}x$h", labels.any { it.startsWith("Full in ") })
                     if (h >= 180) assertTrue("Missing Fahrenheit temp at ${w}x$h", labels.any { it.endsWith("°F") })
                 }
@@ -165,8 +169,27 @@ class BatteryOverviewWidgetLayoutTest {
         assertTrue(labels.any { it.endsWith(" mA") })
         assertTrue(labels.any { it.endsWith(" V") })
         assertTrue(labels.any { it.endsWith(" mAh") })
-        assertTrue(labels.any { it == "Good" || it == "Health: Good" })
+        assertTrue("Health" in labels && "Good" in labels)
         assertTrue(labels.any { it.startsWith("8.3 W · ") && it.substringAfter(" · ").isNotBlank() })
+    }
+
+    @Test
+    fun shorteningTheWidgetKeepsTheFirstCardsAndHidesSecondaryReadings() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val reading = fullChargingReading.copy(percentage = 55, status = BatteryStatus.DISCHARGING,
+            plugType = PlugType.UNPLUGGED, powerWatts = 3.1)
+        val settings = UserSettings(enhancedRuntimeEstimation = true)
+        val titles = listOf("Temperature", "Power", "Voltage", "Current", "Charge", "Health", "Cycles", "Thermal")
+        fun labelsAt(height: Float) = renderAndVerifyBounds(app, SizeF(380f, height), reading, settings)
+        val short = labelsAt(195f)
+        val tall = labelsAt(300f)
+        assertEquals(titles.take(2), short.filter { it in titles })
+        assertEquals(titles, tall.filter { it in titles })
+        for (labels in listOf(short, tall)) {
+            assertTrue(labels.any { it.startsWith("3.1 W · ") })
+            assertFalse(labels.any { it.startsWith("Updated ") })
+            assertFalse(labels.any { it == it.uppercase() && it.any(Char::isLetter) && it.none(Char::isDigit) })
+        }
     }
 
     @Test
@@ -242,6 +265,11 @@ class BatteryOverviewWidgetLayoutTest {
             host.offsetDescendantRectToMyCoords(refresh, it)
         } else null
         for (label in labels) {
+            val text = label.text.toString()
+            val measurement = text.contains(" W · ") || text.endsWith(" V") || text.endsWith(" mA") ||
+                text.endsWith(" mAh") || text.endsWith("°C") || text.endsWith("°F")
+            if (measurement) assertEquals("Bare reading $text at $size",
+                com.jbuilds.battfo.R.id.widget_tile_content, (label.parent as View).id)
             val bounds = Rect(0, 0, label.width, label.height)
             host.offsetDescendantRectToMyCoords(label, bounds)
             if (refreshBounds != null) assertFalse("Refresh overlaps ${label.text} at $size", Rect.intersects(bounds, refreshBounds))

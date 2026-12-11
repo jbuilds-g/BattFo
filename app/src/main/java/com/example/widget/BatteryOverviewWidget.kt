@@ -194,7 +194,7 @@ internal object BatteryOverviewWidget {
         fun line(value: String, description: String = value, font: Int = 13, tile: MetricTile? = null) {
             val (w, h) = measure(value, font, Typeface.DEFAULT)
             val tw = tile?.let {
-                val labelWidth = measure(it.label, 11, mediumFace).first + ceil(it.label.length * sp(11) * .04f).toInt()
+                val labelWidth = measure(it.label, 11, mediumFace).first
                 maxOf(labelWidth, measure(it.value, 13, boldFace).first) + 2 * dp(8f)
             } ?: 0
             details += Detail(value, description, font, w, h, tile, tw)
@@ -208,37 +208,30 @@ internal object BatteryOverviewWidget {
                 val fahrenheit = settings.temperatureUnit == TemperatureUnit.FAHRENHEIT
                 String.format(Locale.getDefault(), "%.1f °%s", if (fahrenheit) it * 9f / 5f + 32f else it, if (fahrenheit) "F" else "C")
             }
-            val tiles = buildDetailTiles(reading, tempText, colors, amoledDark)
-            val power = tiles.firstOrNull { it.label == "POWER" }
-            if (power != null && reading.isCharging) {
-                line("${power.value} · $sampledAt", "${power.description}, measured $fullDate $time")
-            }
             reading.estimatedTimeRemainingSeconds?.takeIf {
                 reading.isCharging || (!plugged && settings.enhancedRuntimeEstimation)
             }?.let {
                 val duration = BatteryCalculator.formatEstimatedDuration(it)
                 line(if (reading.isCharging) "Full in ~$duration" else "Active use ~$duration")
             }
-            for (tile in tiles) {
-                if (tile == power && reading.isCharging) continue
-                val value = when (tile.label) {
-                    "CYCLES" -> "${tile.value} cycles"
-                    "HEALTH", "THERMAL" -> "${tile.label.lowercase().replaceFirstChar { it.uppercase() }}: ${tile.value}"
-                    "POWER" -> "${tile.value} · $sampledAt"
-                    else -> tile.value
-                }
-                val displayTile = if (tile == power) null else tile
-                line(value, tile.description, tile = displayTile)
+            for (tile in buildDetailTiles(reading, tempText, sampledAt, colors, amoledDark)) {
+                line(tile.value, tile.description, tile = tile)
             }
-            if (power == null || !reading.isCharging) line("Updated $sampledAt", font = 11)
+            line("Updated $sampledAt", font = 11)
         }
-        val tileHeight = measure("TEMP", 11, mediumFace).second + dp(2f) +
-            measure("88.8 °F", 13, boldFace).second + 2 * dp(4f)
+        val tileHeight = measure("Temperature", 11, mediumFace).second + dp(2f) +
+            measure("88.8 °F", 13, boldFace).second + 2 * dp(6f)
+        // Leave breathing room at everyday sizes. Growing the widget unlocks additional cards.
+        val cardLimit = when {
+            size.height < 220f -> 2
+            size.height < 250f -> 4
+            else -> 8
+        }
         val gap = dp(6f)
         val preferredStrip = size.height < 80 && (size.width >= size.height || size.height < 56)
         val preferredSide = size.width >= size.height * 1.45f
         var best: Fit? = null
-        fun consider(shape: Shape, dialDp: Float, top: Int, end: Int, mini: Boolean, tiles: Boolean) {
+        fun consider(shape: Shape, dialDp: Float, top: Int, end: Int, mini: Boolean) {
             val row = shape == Shape.STRIP || shape == Shape.SIDE
             val ring = shape == Shape.SIDE || shape == Shape.STACK
             val dial = dp(dialDp)
@@ -261,24 +254,36 @@ internal object BatteryOverviewWidget {
             val rows = mutableListOf<DetailRow>()
             // A higher-priority reading outweighs every combination of lower-priority readings.
             var score = 0
+            var cards = 0
+            var showsSampleTime = false
+            val strip = shape == Shape.STRIP
+            val halfWidth = (spaceW - gap) / 2
             for ((index, detail) in details.withIndex()) {
-                val tile = tiles && detail.tile != null && detail.tileWidth <= (spaceW - gap) / 2
-                val prev = rows.lastOrNull()
-                val pair = tile && prev?.tiles == true && prev.items.size == 1
-                val stripGap = if (shape == Shape.STRIP && rows.isNotEmpty()) dp(8f) else 0
-                val rowGap = if (shape != Shape.STRIP && rows.isNotEmpty()) dp(3f) else 0
+                val tile = detail.tile
+                // In a one-line widget the level, state and optional estimate are enough.
+                if (tile != null && (strip || cards >= cardLimit || detail.tileWidth > spaceW)) continue
+                if (detail.font == 11 && (strip || showsSampleTime)) continue
+                val previousRow = rows.lastOrNull()
+                val pair = tile != null && detail.tileWidth <= halfWidth && previousRow?.tiles == true &&
+                    previousRow.items.size == 1 && previousRow.items.first().tileWidth <= halfWidth
+                val stripGap = if (strip && rows.isNotEmpty()) dp(8f) else 0
+                val rowGap = if (!strip && rows.isNotEmpty()) gap else 0
                 val chip = index == 0 && shape != Shape.STRIP
                 val insetX = if (chip) dp(8f) else 0
                 val insetY = if (chip) dp(2f) else 0
-                val itemH = if (tile) tileHeight else detail.height + 2 * insetY
+                val itemH = if (tile != null) tileHeight else detail.height + 2 * insetY
                 if (!pair && (itemH + rowGap > spaceH ||
-                    (!tile && detail.width + 2 * insetX + stripGap > remainingW))) continue
+                    (tile == null && detail.width + 2 * insetX + stripGap > remainingW))) continue
                 if (pair) {
                     rows.last().items.add(detail)
                 } else {
-                    rows += DetailRow(mutableListOf(detail), tile, chip, rowGap, stripGap)
+                    rows += DetailRow(mutableListOf(detail), tile != null, chip, rowGap, stripGap)
                     if (shape == Shape.STRIP) remainingW -= detail.width + stripGap
                     else spaceH -= itemH + rowGap
+                }
+                if (tile != null) {
+                    cards++
+                    if (tile.showsSampleTime) showsSampleTime = true
                 }
                 score = score or (1 shl (details.lastIndex - index))
             }
@@ -306,6 +311,7 @@ internal object BatteryOverviewWidget {
             }
         }
         for (shape in Shape.entries) {
+            if (preferredStrip && shape != Shape.STRIP) continue
             if (shape == Shape.SIDE || shape == Shape.STACK) {
                 if (width < dp(72f) || height < dp(72f)) continue
                 val ideal = if (shape == Shape.SIDE) minOf(size.height - 16, size.width * .38f)
@@ -315,12 +321,11 @@ internal object BatteryOverviewWidget {
                     listOf(0 to 0, dp(48f) to 0, 0 to dp(48f))
                 } else listOf(0 to 0)
                 for (dial in dialsDp) for ((top, end) in gutters) {
-                    consider(shape, dial, top, end, mini = false, tiles = false)
-                    consider(shape, dial, top, end, mini = false, tiles = true)
+                    consider(shape, dial, top, end, mini = false)
                 }
             } else {
-                consider(shape, 0f, 0, 0, mini = true, tiles = false)
-                consider(shape, 0f, 0, 0, mini = false, tiles = false)
+                consider(shape, 0f, 0, 0, mini = true)
+                consider(shape, 0f, 0, 0, mini = false)
             }
         }
         val fit = best ?: Fit(Shape.STRIP, 0f, 0, 0, false, 8, emptyList(), 0, 0)
@@ -436,14 +441,11 @@ internal object BatteryOverviewWidget {
                             setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_PX, sp(13))
                             setTextColor(R.id.widget_value, tile.valueColor ?: bodyInk.toArgb())
                             setContentDescription(R.id.widget_value, tile.description)
-                            setViewPadding(R.id.widget_tile_content, dp(8f), dp(4f), dp(8f), dp(4f))
+                            setViewPadding(R.id.widget_tile_content, dp(8f), dp(6f), dp(8f), dp(6f))
                         }
                         rowViews.addView(R.id.widget_tile_row, tileView)
                         if (index == 0 && metricRow.items.size == 2) {
                             rowViews.addView(R.id.widget_tile_row, RemoteViews(context.packageName, R.layout.widget_tile_spacer_gap))
-                        } else if (metricRow.items.size == 1) {
-                            rowViews.addView(R.id.widget_tile_row, RemoteViews(context.packageName, R.layout.widget_tile_spacer_gap))
-                            rowViews.addView(R.id.widget_tile_row, RemoteViews(context.packageName, R.layout.widget_tile_spacer))
                         }
                     }
                     addView(R.id.widget_details, rowViews)
@@ -580,12 +582,14 @@ internal object BatteryOverviewWidget {
         val bgColor: Int? = null,
         val valueColor: Int? = null,
         val labelColor: Int? = null,
-        val pill: Boolean = false
+        val pill: Boolean = false,
+        val showsSampleTime: Boolean = false
     )
 
     private fun buildDetailTiles(
         reading: BatteryTelemetry,
         tempText: String?,
+        sampledAt: String,
         colors: androidx.compose.material3.ColorScheme,
         amoledDark: Boolean
     ): List<MetricTile> {
@@ -594,7 +598,7 @@ internal object BatteryOverviewWidget {
         val highlightTemp = !amoledDark && !reading.isCharging
         tempText?.let {
             tiles += MetricTile(
-                label = "TEMP",
+                label = "Temperature",
                 value = it,
                 description = "Battery temperature $it",
                 bgColor = when {
@@ -618,37 +622,39 @@ internal object BatteryOverviewWidget {
         reading.powerWatts?.let {
             val watts = String.format(Locale.getDefault(), "%.1f W", it)
             val highlightPower = !amoledDark && reading.isCharging
-            tiles += MetricTile(
-                label = "POWER",
-                value = watts,
-                description = if (reading.isCharging) "Charging power $watts" else "Power draw $watts",
+            val power = MetricTile(
+                label = "Power",
+                value = "$watts · $sampledAt",
+                description = (if (reading.isCharging) "Charging power" else "Power draw") + " $watts at $sampledAt",
+                showsSampleTime = true,
                 bgColor = if (highlightPower) colors.secondaryContainer.toArgb() else null,
                 valueColor = if (highlightPower) colors.onSecondaryContainer.toArgb() else null,
                 labelColor = if (highlightPower) colors.onSecondaryContainer.toArgb() else null,
                 pill = highlightPower
             )
+            if (reading.isCharging) tiles.add(0, power) else tiles.add(power)
         }
         reading.voltageMv?.let { mv ->
             val volts = String.format(Locale.getDefault(), "%.2f V", mv / 1000.0)
-            tiles += MetricTile("VOLTAGE", volts, "Battery voltage $volts")
+            tiles += MetricTile("Voltage", volts, "Battery voltage $volts")
         }
         (reading.currentNowMa ?: reading.currentAverageMa)?.let { ma ->
             val current = String.format(Locale.getDefault(), "%+d mA", ma)
-            tiles += MetricTile("CURRENT", current, "Battery current $current")
+            tiles += MetricTile("Current", current, "Battery current $current")
         }
         reading.chargeCounterMah?.let { mah ->
             val charge = String.format(Locale.getDefault(), "%,d mAh", mah)
-            tiles += MetricTile("CHARGE", charge, "Remaining charge $charge")
+            tiles += MetricTile("Charge", charge, "Remaining charge $charge")
         }
         formatHealth(reading.health)?.let { healthLabel ->
-            tiles += MetricTile("HEALTH", healthLabel, "Battery health $healthLabel")
+            tiles += MetricTile("Health", healthLabel, "Battery health $healthLabel")
         }
         reading.cycleCount?.let { cycles ->
             val text = "$cycles"
-            tiles += MetricTile("CYCLES", text, "Battery cycle count $cycles")
+            tiles += MetricTile("Cycles", text, "Battery cycle count $cycles")
         }
         reading.thermalStatus?.takeIf { it.isNotBlank() }?.let { thermal ->
-            tiles += MetricTile("THERMAL", thermal, "Thermal status $thermal")
+            tiles += MetricTile("Thermal", thermal, "Thermal status $thermal")
         }
         return tiles
     }

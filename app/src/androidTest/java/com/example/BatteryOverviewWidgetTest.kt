@@ -87,8 +87,12 @@ class BatteryOverviewWidgetTest {
                     assertTrue("Missing level at ${w}x$h, scale $scale", "100%" in labels)
                     if (scale == 1f && w == 400) {
                         assertTrue(labels.any { it.startsWith("Full in ") })
-                        assertTrue(labels.any { it.startsWith("8.3 W · ") })
-                        if (h == 180) assertTrue(labels.any { it.endsWith("°F") })
+                        if (h == 180) {
+                            assertTrue("Power" in labels && labels.any { it.startsWith("8.3 W · ") })
+                            assertTrue("Temperature" in labels && labels.any { it.endsWith("°F") })
+                        } else {
+                            assertFalse("Power" in labels || "Temperature" in labels)
+                        }
                     }
                 }
                 val sparse = renderAt(context, SizeF(300f, 180f), reading.copy(
