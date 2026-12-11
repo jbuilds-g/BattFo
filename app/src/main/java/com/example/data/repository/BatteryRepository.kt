@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import android.os.SystemClock
+import com.example.model.WidgetRefreshInterval
 import com.example.model.PlugType
 import kotlin.math.roundToInt
 import android.net.Uri
@@ -321,6 +322,7 @@ class BatteryRepository(private val context: Context) {
             put("temperatureUnit", currentSettings.temperatureUnit.name)
             put("configuredCapacityMah", currentSettings.configuredCapacityMah)
             put("dataRetentionDays", currentSettings.dataRetentionDays)
+            put("widgetRefreshMinutes", currentSettings.widgetRefreshInterval.minutes)
             put("samplingIntervalSeconds", currentSettings.samplingIntervalSeconds)
             put("enhancedRuntimeEstimation", currentSettings.enhancedRuntimeEstimation)
             put("lowBatteryAlertEnabled", currentSettings.lowBatteryAlertEnabled)
@@ -442,6 +444,7 @@ class BatteryRepository(private val context: Context) {
                 temperatureUnit = temperatureUnit,
                 configuredCapacityMah = settingsJson.optInt("configuredCapacityMah", 4500),
                 dataRetentionDays = settingsJson.optInt("dataRetentionDays", 7),
+                widgetRefreshInterval = WidgetRefreshInterval.fromMinutes(settingsJson.optInt("widgetRefreshMinutes", 60)),
                 samplingIntervalSeconds = settingsJson.optInt("samplingIntervalSeconds", 30),
                 enhancedRuntimeEstimation = settingsJson.optBoolean("enhancedRuntimeEstimation", false),
                 lowBatteryAlertEnabled = settingsJson.optBoolean("lowBatteryAlertEnabled", false),

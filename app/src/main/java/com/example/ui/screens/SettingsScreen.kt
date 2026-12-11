@@ -12,6 +12,10 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,6 +93,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.github.GitHubProfileRepository
+import com.example.model.WidgetRefreshInterval
 import com.example.model.TemperatureUnit
 import com.example.model.ThemeMode
 import com.example.ui.viewmodel.BatteryViewModel
@@ -148,6 +153,7 @@ fun SettingsScreen(
 
     var appearanceExpanded by rememberSaveable { mutableStateOf(true) }
     var batteryExpanded by rememberSaveable { mutableStateOf(false) }
+    var widgetExpanded by rememberSaveable { mutableStateOf(false) }
     var alertsExpanded by rememberSaveable { mutableStateOf(false) }
     var dataExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -390,7 +396,40 @@ fun SettingsScreen(
 
                 }
 
-// Section: Notifications & Alerts
+        CollapsibleSettingsSection(
+            title = "Widget",
+            icon = Icons.Default.Widgets,
+            expanded = widgetExpanded,
+            onExpandedChange = { widgetExpanded = !widgetExpanded }
+        ) {
+            Text("Scheduled refresh", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Updates your home screen widget even when background monitoring is off. Android may delay updates to save battery.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Column(Modifier.selectableGroup()) {
+                WidgetRefreshInterval.entries.forEach { interval ->
+                    val selected = settings.widgetRefreshInterval == interval
+                    Row(
+                        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) {
+                            viewModel.updateSettings(settings.copy(widgetRefreshInterval = interval))
+                        }.padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = selected, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(when (interval) {
+                            WidgetRefreshInterval.OFF -> "Off"
+                            WidgetRefreshInterval.HOURLY -> "1 hour"
+                            else -> "${interval.minutes} minutes"
+                        })
+                    }
+                }
+            }
+        }
+
+        // Section: Notifications & Alerts
         CollapsibleSettingsSection(
             title = "Alerts & Notifications",
             icon = Icons.Default.Notifications,

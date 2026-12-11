@@ -170,43 +170,17 @@ internal object BatteryOverviewWidget {
         // Leave a rounding allowance between the launcher's dp options and the inflated views.
         val width = dp(size.width) - dp(8f) - 2
         val height = dp(size.height) - dp(4f) - 2
-        val strip = size.height < 80 && (size.width >= size.height || size.height < 56)
-        val side = !strip && height >= dp(72f) && size.width >= 176 && size.width >= size.height * 1.45f
-        val ring = !strip && width >= dp(72f) && height >= dp(72f)
-        val row = strip || side
-        val showRefresh = !strip && (side || ring) && width >= dp(140f) && height >= dp(120f)
-        val topPad = if (showRefresh) dp(18f) else 0
-        val usableHeight = height - topPad
-        val largeFace = if (side) minOf(size.height - 16, size.width * 0.38f)
-            else minOf(size.width - 12, size.height * 0.48f)
-        val dialDp = if (Build.VERSION.SDK_INT >= 31) largeFace.coerceIn(72f, 136f) else 72f
-        val dial = dp(dialDp)
         val level = reading?.let { "${it.percentage}%" } ?: "—"
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            fontFeatureSettings = "tnum"
-        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { fontFeatureSettings = "tnum" }
         val condensed = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-        fun measure(text: String, textPx: Float, face: Typeface): Pair<Int, Int> {
+        val mediumFace = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        val boldFace = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        fun measure(text: String, sizeSp: Int, face: Typeface): Pair<Int, Int> {
             paint.typeface = face
-            paint.textSize = textPx
+            paint.textSize = sp(sizeSp)
             val font = paint.fontMetricsInt
             return ceil(paint.measureText(text)).toInt() + dp(2f) to (font.bottom - font.top + 2)
         }
-
-        val levelWidth = if (ring) (dial * .68f).toInt() else width
-        val levelHeight = if (ring) dial / 2 else usableHeight
-        val levelSp = (if (ring) 32 else 23) downTo 8
-        val levelSize = levelSp.firstOrNull {
-            val (w, h) = measure(level, sp(it), condensed)
-            w <= levelWidth && h <= levelHeight
-        } ?: 8
-        val (numberWidth, numberHeight) = measure(level, sp(levelSize), condensed)
-        val miniIcon = !ring && numberWidth + dp(30f) <= width && dp(26f) <= usableHeight
-        val faceWidth = if (ring) dial else numberWidth + (if (miniIcon) dp(30f) else 0)
-        val faceHeight = if (ring) dial else maxOf(numberHeight, if (miniIcon) dp(26f) else 0)
-        val gap = dp(6f)
-        var freeWidth = if (row) width - faceWidth - gap else width
-        var freeHeight = if (row) usableHeight else usableHeight - faceHeight - gap
 
         val amoledDark = dark && settings.amoledMode
         val cardSurface = if (amoledDark) colors.surface else colors.surfaceContainerLow
@@ -214,14 +188,155 @@ internal object BatteryOverviewWidget {
         val tileSurface = if (amoledDark) colors.surfaceVariant else colors.surfaceContainerHigh
         val ink = accent
         val bodyInk = colors.onSurface
-        val resource = when {
-            strip -> R.layout.widget_small
-            side -> R.layout.widget_medium
-            ring -> R.layout.widget_stack
-            else -> R.layout.widget_narrow
+        val detailedStatusWidth = measure(detailedStatus, 13, Typeface.DEFAULT).first
+        val levelMetrics = (8..32).associateWith { measure(level, it, condensed) }
+        val details = mutableListOf<Detail>()
+        fun line(value: String, description: String = value, font: Int = 13, tile: MetricTile? = null) {
+            val (w, h) = measure(value, font, Typeface.DEFAULT)
+            val tw = tile?.let {
+                val labelWidth = measure(it.label, 11, mediumFace).first + ceil(it.label.length * sp(11) * .04f).toInt()
+                maxOf(labelWidth, measure(it.value, 13, boldFace).first) + 2 * dp(8f)
+            } ?: 0
+            details += Detail(value, description, font, w, h, tile, tw)
+        }
+        line(status)
+        if (reading != null) {
+            val time = DateFormat.getTimeFormat(context).format(Date(reading.timestamp))
+            val fullDate = DateFormat.getDateFormat(context).format(Date(reading.timestamp))
+            val sampledAt = if (android.text.format.DateUtils.isToday(reading.timestamp)) time else "$fullDate $time"
+            val tempText = reading.temperatureC?.let {
+                val fahrenheit = settings.temperatureUnit == TemperatureUnit.FAHRENHEIT
+                String.format(Locale.getDefault(), "%.1f °%s", if (fahrenheit) it * 9f / 5f + 32f else it, if (fahrenheit) "F" else "C")
+            }
+            val tiles = buildDetailTiles(reading, tempText, colors, amoledDark)
+            val power = tiles.firstOrNull { it.label == "POWER" }
+            if (power != null && reading.isCharging) {
+                line("${power.value} · $sampledAt", "${power.description}, measured $fullDate $time")
+            }
+            reading.estimatedTimeRemainingSeconds?.takeIf {
+                reading.isCharging || (!plugged && settings.enhancedRuntimeEstimation)
+            }?.let {
+                val duration = BatteryCalculator.formatEstimatedDuration(it)
+                line(if (reading.isCharging) "Full in ~$duration" else "Active use ~$duration")
+            }
+            for (tile in tiles) {
+                if (tile == power && reading.isCharging) continue
+                val value = when (tile.label) {
+                    "CYCLES" -> "${tile.value} cycles"
+                    "HEALTH", "THERMAL" -> "${tile.label.lowercase().replaceFirstChar { it.uppercase() }}: ${tile.value}"
+                    "POWER" -> "${tile.value} · $sampledAt"
+                    else -> tile.value
+                }
+                val displayTile = if (tile == power) null else tile
+                line(value, tile.description, tile = displayTile)
+            }
+            if (power == null || !reading.isCharging) line("Updated $sampledAt", font = 11)
+        }
+        val tileHeight = measure("TEMP", 11, mediumFace).second + dp(2f) +
+            measure("88.8 °F", 13, boldFace).second + 2 * dp(4f)
+        val gap = dp(6f)
+        val preferredStrip = size.height < 80 && (size.width >= size.height || size.height < 56)
+        val preferredSide = size.width >= size.height * 1.45f
+        var best: Fit? = null
+        fun consider(shape: Shape, dialDp: Float, top: Int, end: Int, mini: Boolean, tiles: Boolean) {
+            val row = shape == Shape.STRIP || shape == Shape.SIDE
+            val ring = shape == Shape.SIDE || shape == Shape.STACK
+            val dial = dp(dialDp)
+            val usableHeight = height - top
+            val usableWidth = width - end
+            if (ring && (dial > usableWidth || dial > usableHeight)) return
+            val numberWidth = if (ring) (dial * .68f).toInt() else usableWidth - dp(if (mini) 30f else 4f)
+            val numberHeight = if (ring) dial / 2 else usableHeight
+            val levelSize = ((if (ring) 32 else 23) downTo 8).firstOrNull {
+                val (w, h) = levelMetrics.getValue(it)
+                w <= numberWidth && h <= numberHeight
+            } ?: return
+            val (w, h) = levelMetrics.getValue(levelSize)
+            val faceWidth = if (ring) dial else w + dp(if (mini) 30f else 4f)
+            val faceHeight = if (ring) dial else maxOf(h, if (mini) dp(26f) else 0)
+            if (faceHeight > usableHeight) return
+            val spaceW = if (row) usableWidth - faceWidth - gap else usableWidth
+            var spaceH = if (row) usableHeight else usableHeight - faceHeight - gap
+            var remainingW = spaceW
+            val rows = mutableListOf<DetailRow>()
+            // A higher-priority reading outweighs every combination of lower-priority readings.
+            var score = 0
+            for ((index, detail) in details.withIndex()) {
+                val tile = tiles && detail.tile != null && detail.tileWidth <= (spaceW - gap) / 2
+                val prev = rows.lastOrNull()
+                val pair = tile && prev?.tiles == true && prev.items.size == 1
+                val stripGap = if (shape == Shape.STRIP && rows.isNotEmpty()) dp(8f) else 0
+                val rowGap = if (shape != Shape.STRIP && rows.isNotEmpty()) dp(3f) else 0
+                val chip = index == 0 && shape != Shape.STRIP
+                val insetX = if (chip) dp(8f) else 0
+                val insetY = if (chip) dp(2f) else 0
+                val itemH = if (tile) tileHeight else detail.height + 2 * insetY
+                if (!pair && (itemH + rowGap > spaceH ||
+                    (!tile && detail.width + 2 * insetX + stripGap > remainingW))) continue
+                if (pair) {
+                    rows.last().items.add(detail)
+                } else {
+                    rows += DetailRow(mutableListOf(detail), tile, chip, rowGap, stripGap)
+                    if (shape == Shape.STRIP) remainingW -= detail.width + stripGap
+                    else spaceH -= itemH + rowGap
+                }
+                score = score or (1 shl (details.lastIndex - index))
+            }
+            val statusRow = rows.firstOrNull()
+            if (detailedStatus != status && statusRow != null && statusRow.items.first() == details.first()) {
+                val widthAvailable = if (shape == Shape.STRIP) remainingW + details.first().width
+                    else spaceW - 2 * dp(8f)
+                if (detailedStatusWidth <= widthAvailable) {
+                    statusRow.items[0] = details.first().copy(value = detailedStatus, description = detailedStatus, width = detailedStatusWidth)
+                }
+            }
+            val preferred = when (shape) {
+                Shape.STRIP -> preferredStrip
+                Shape.SIDE -> !preferredStrip && preferredSide
+                Shape.STACK -> !preferredStrip && !preferredSide
+                Shape.NARROW -> !preferredStrip && width < dp(72f)
+            }
+            val candidate = Fit(shape, dialDp, top, end, mini, levelSize, rows, score,
+                (if (top + end > 0) 100 else 0) + (if (preferred) 40 else 0) +
+                    (if (ring) 20 else 0) + (if (rows.any { it.tiles }) 10 else 0) + (if (mini) 1 else 0))
+            val old = best
+            if (old == null || candidate.score > old.score || (candidate.score == old.score &&
+                    (candidate.style > old.style || (candidate.style == old.style && candidate.dialDp > old.dialDp)))) {
+                best = candidate
+            }
+        }
+        for (shape in Shape.entries) {
+            if (shape == Shape.SIDE || shape == Shape.STACK) {
+                if (width < dp(72f) || height < dp(72f)) continue
+                val ideal = if (shape == Shape.SIDE) minOf(size.height - 16, size.width * .38f)
+                    else minOf(size.width - 12, size.height * .48f)
+                val dialsDp = if (Build.VERSION.SDK_INT >= 31) listOf(72f, ideal.coerceIn(72f, 136f)).distinct() else listOf(72f)
+                val gutters = if (width >= dp(140f) && height >= dp(120f)) {
+                    listOf(0 to 0, dp(48f) to 0, 0 to dp(48f))
+                } else listOf(0 to 0)
+                for (dial in dialsDp) for ((top, end) in gutters) {
+                    consider(shape, dial, top, end, mini = false, tiles = false)
+                    consider(shape, dial, top, end, mini = false, tiles = true)
+                }
+            } else {
+                consider(shape, 0f, 0, 0, mini = true, tiles = false)
+                consider(shape, 0f, 0, 0, mini = false, tiles = false)
+            }
+        }
+        val fit = best ?: Fit(Shape.STRIP, 0f, 0, 0, false, 8, emptyList(), 0, 0)
+        val side = fit.shape == Shape.SIDE
+        val strip = fit.shape == Shape.STRIP
+        val ring = side || fit.shape == Shape.STACK
+        val row = side || strip
+        val showRefresh = fit.topPad + fit.endPad > 0
+        val resource = when (fit.shape) {
+            Shape.STRIP -> R.layout.widget_small
+            Shape.SIDE -> R.layout.widget_medium
+            Shape.STACK -> R.layout.widget_stack
+            Shape.NARROW -> R.layout.widget_narrow
         }
         return RemoteViews(context.packageName, resource).apply {
-            val intent = widgetIntent(context, !strip, plugged)
+            val intent = widgetIntent(context, !preferredStrip, plugged)
             setOnClickPendingIntent(
                 R.id.widget_root,
                 PendingIntent.getActivity(
@@ -231,7 +346,10 @@ internal object BatteryOverviewWidget {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             )
-            setViewPadding(R.id.widget_body, dp(4f), dp(2f) + topPad, dp(4f), dp(2f))
+            val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            val leftPad = dp(4f) + if (rtl) fit.endPad else 0
+            val rightPad = dp(4f) + if (rtl) 0 else fit.endPad
+            setViewPadding(R.id.widget_body, leftPad, dp(2f) + fit.topPad, rightPad, dp(2f))
             if (!amoledDark && reading != null && (strip || (ring && !side))) {
                 val radiusPx = if (strip) {
                     maxOf(width, height).toFloat()
@@ -272,7 +390,7 @@ internal object BatteryOverviewWidget {
             }
             setTextViewText(R.id.widget_level, level)
             setTextColor(R.id.widget_level, if (strip && !amoledDark) colors.onSurface.toArgb() else ink.toArgb())
-            setTextViewTextSize(R.id.widget_level, TypedValue.COMPLEX_UNIT_PX, sp(levelSize))
+            setTextViewTextSize(R.id.widget_level, TypedValue.COMPLEX_UNIT_PX, sp(fit.levelSize))
             setImageViewResource(R.id.widget_icon, if (reading?.isCharging == true) R.drawable.widget_bolt else R.drawable.widget_cell)
             setInt(R.id.widget_icon, "setColorFilter", onContainer.toArgb())
             if (ring) {
@@ -285,12 +403,12 @@ internal object BatteryOverviewWidget {
                 }
                 setImageViewBitmap(R.id.widget_dial, dialImage)
                 if (Build.VERSION.SDK_INT >= 31) {
-                    setViewLayoutWidth(R.id.widget_face, dialDp, TypedValue.COMPLEX_UNIT_DIP)
-                    setViewLayoutHeight(R.id.widget_face, dialDp, TypedValue.COMPLEX_UNIT_DIP)
+                    setViewLayoutWidth(R.id.widget_face, fit.dialDp, TypedValue.COMPLEX_UNIT_DIP)
+                    setViewLayoutHeight(R.id.widget_face, fit.dialDp, TypedValue.COMPLEX_UNIT_DIP)
                 }
             } else {
-                setViewVisibility(R.id.widget_mini_gauge, if (miniIcon) View.VISIBLE else View.GONE)
-                if (miniIcon) {
+                setViewVisibility(R.id.widget_mini_gauge, if (fit.mini) View.VISIBLE else View.GONE)
+                if (fit.mini) {
                     val badge = dials.getOrPut(Triple(container.toArgb(), 1, 72)) {
                         scallopedBadge(container.toArgb(), 72)
                     }
@@ -299,161 +417,76 @@ internal object BatteryOverviewWidget {
             }
             setViewPadding(R.id.widget_details, if (row) gap else 0, if (row) 0 else gap, 0, 0)
             removeAllViews(R.id.widget_details)
-            var count = 0
-            fun addMetric(text: String, textSp: Int, color: Int, description: String = text, chip: Boolean = false): Boolean {
-                val (w, h) = measure(text, sp(textSp), Typeface.DEFAULT)
-                val horizontalGap = if (strip && count > 0) dp(8f) else 0
-                val verticalGap = if (!strip && count > 0) dp(3f) else 0
-                val insetX = if (chip) dp(8f) else 0
-                val insetY = if (chip) dp(2f) else 0
-                val usedWidth = w + horizontalGap + 2 * insetX
-                val usedHeight = h + verticalGap + 2 * insetY
-                if (usedWidth > freeWidth || usedHeight > freeHeight) return false
-                val metric = RemoteViews(context.packageName, if (chip) R.layout.widget_state_chip else R.layout.widget_metric)
-                if (chip) metric.setInt(R.id.widget_chip, "setColorFilter", container.toArgb())
-                metric.setTextViewText(R.id.widget_value, text)
-                metric.setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_PX, sp(textSp))
-                metric.setTextColor(R.id.widget_value, color)
-                metric.setContentDescription(R.id.widget_value, description)
-                metric.setViewPadding(R.id.widget_value, horizontalGap + insetX, verticalGap + insetY, insetX, insetY)
-                addView(R.id.widget_details, metric)
-                if (strip) freeWidth -= usedWidth else freeHeight -= usedHeight
-                count++
-                return true
-            }
-
-            if (strip) {
-                val stripInk = if (amoledDark) ink.toArgb() else colors.onSurface.toArgb()
-                if (detailedStatus == status || !addMetric(detailedStatus, 13, stripInk)) {
-                    addMetric(status, 13, stripInk)
-                }
-            } else {
-                val chipAdded = (detailedStatus != status && addMetric(detailedStatus, 13, onContainer.toArgb(), chip = true)) ||
-                    addMetric(status, 13, onContainer.toArgb(), chip = true)
-                if (!chipAdded) addMetric(status, 13, ink.toArgb())
-            }
-            if (reading != null) {
-                reading.estimatedTimeRemainingSeconds?.takeIf {
-                    reading.isCharging || (!plugged && settings.enhancedRuntimeEstimation)
-                }?.let {
-                    val duration = BatteryCalculator.formatEstimatedDuration(it)
-                    addMetric(if (reading.isCharging) "Full in ~$duration" else "Active use ~$duration", 13, bodyInk.toArgb())
-                }
-                val tempText = reading.temperatureC?.let {
-                    val fahrenheit = settings.temperatureUnit == TemperatureUnit.FAHRENHEIT
-                    String.format(
-                        Locale.getDefault(),
-                        "%.1f °%s",
-                        if (fahrenheit) it * 9f / 5f + 32f else it,
-                        if (fahrenheit) "F" else "C"
-                    )
-                }
-                if (strip) {
-                    tempText?.let { addMetric(it, 13, bodyInk.toArgb(), "Battery temperature $it") }
-                    reading.voltageMv?.let {
-                        val volts = String.format(Locale.getDefault(), "%.2f V", it / 1000.0)
-                        addMetric(volts, 13, bodyInk.toArgb(), "Battery voltage $volts")
+            for (metricRow in fit.rows) {
+                if (metricRow.tiles) {
+                    val rowViews = RemoteViews(context.packageName, R.layout.widget_tile_row).apply {
+                        setViewPadding(R.id.widget_tile_row, 0, metricRow.gapY, 0, 0)
                     }
+                    metricRow.items.forEachIndexed { index, item ->
+                        val tile = requireNotNull(item.tile)
+                        val tileView = RemoteViews(context.packageName, R.layout.widget_tile).apply {
+                            if (tile.pill) {
+                                setImageViewResource(R.id.widget_tile_bg, R.drawable.widget_pill)
+                            }
+                            setInt(R.id.widget_tile_bg, "setColorFilter", tile.bgColor ?: tileSurface.toArgb())
+                            setTextViewText(R.id.widget_tile_label, tile.label)
+                            setTextViewTextSize(R.id.widget_tile_label, TypedValue.COMPLEX_UNIT_PX, sp(11))
+                            setTextColor(R.id.widget_tile_label, tile.labelColor ?: colors.onSurfaceVariant.toArgb())
+                            setTextViewText(R.id.widget_value, tile.value)
+                            setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_PX, sp(13))
+                            setTextColor(R.id.widget_value, tile.valueColor ?: bodyInk.toArgb())
+                            setContentDescription(R.id.widget_value, tile.description)
+                            setViewPadding(R.id.widget_tile_content, dp(8f), dp(4f), dp(8f), dp(4f))
+                        }
+                        rowViews.addView(R.id.widget_tile_row, tileView)
+                        if (index == 0 && metricRow.items.size == 2) {
+                            rowViews.addView(R.id.widget_tile_row, RemoteViews(context.packageName, R.layout.widget_tile_spacer_gap))
+                        } else if (metricRow.items.size == 1) {
+                            rowViews.addView(R.id.widget_tile_row, RemoteViews(context.packageName, R.layout.widget_tile_spacer_gap))
+                            rowViews.addView(R.id.widget_tile_row, RemoteViews(context.packageName, R.layout.widget_tile_spacer))
+                        }
+                    }
+                    addView(R.id.widget_details, rowViews)
                 } else {
-                    val time = DateFormat.getTimeFormat(context).format(Date(reading.timestamp))
-                    val timestampText = "Updated $time"
-                    val (tsWidth, tsHeight) = measure(timestampText, sp(11), Typeface.DEFAULT)
-                    val timestampFitsWidth = tsWidth <= freeWidth
-
-                    val tileGap = dp(6f)
-                    val rowGap = dp(4f)
-                    val colWidth = (freeWidth - tileGap) / 2
-                    val tilePadX = dp(8f)
-                    val tilePadY = dp(4f)
-                    val labelSp = 11
-                    val mediumFace = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    val boldFace = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    val labelH = measure("TEMP", sp(labelSp), mediumFace).second
-                    val valueH = measure("88.8 °F", sp(13), boldFace).second
-                    val tileHeight = labelH + dp(2f) + valueH + 2 * tilePadY
-                    val tsReserved = if (timestampFitsWidth) tsHeight + dp(4f) else 0
-
-                    val canUseTiles = freeWidth >= dp(156f) && colWidth >= dp(74f) &&
-                        freeHeight >= tileHeight + rowGap + tsReserved
-
-                    if (canUseTiles) {
-                        val tiles = buildDetailTiles(
-                            reading = reading,
-                            tempText = tempText,
-                            includePower = !reading.isCharging || timestampFitsWidth,
-                            colors = colors,
-                            amoledDark = amoledDark
-                        ).filter { tile ->
-                            measure(tile.label, sp(labelSp), mediumFace).first + 2 * tilePadX <= colWidth &&
-                                measure(tile.value, sp(13), boldFace).first + 2 * tilePadX <= colWidth
-                        }
-                        var rowsAdded = 0
-                        for (pair in tiles.chunked(2)) {
-                            val neededH = tileHeight + rowGap
-                            if (freeHeight - tsReserved < neededH) break
-                            val rowViews = RemoteViews(context.packageName, R.layout.widget_tile_row).apply {
-                                setViewPadding(R.id.widget_tile_row, 0, rowGap, 0, 0)
-                            }
-                            pair.forEachIndexed { index, tile ->
-                                val tileView = RemoteViews(context.packageName, R.layout.widget_tile).apply {
-                                    if (tile.pill) {
-                                        setImageViewResource(R.id.widget_tile_bg, R.drawable.widget_pill)
-                                    }
-                                    setInt(R.id.widget_tile_bg, "setColorFilter", tile.bgColor ?: tileSurface.toArgb())
-                                    setTextViewText(R.id.widget_tile_label, tile.label)
-                                    setTextViewTextSize(R.id.widget_tile_label, TypedValue.COMPLEX_UNIT_PX, sp(labelSp))
-                                    setTextColor(R.id.widget_tile_label, tile.labelColor ?: colors.onSurfaceVariant.toArgb())
-                                    setTextViewText(R.id.widget_value, tile.value)
-                                    setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_PX, sp(13))
-                                    setTextColor(R.id.widget_value, tile.valueColor ?: bodyInk.toArgb())
-                                    setContentDescription(R.id.widget_value, tile.description)
-                                    setViewPadding(R.id.widget_tile_content, tilePadX, tilePadY, tilePadX, tilePadY)
-                                }
-                                rowViews.addView(R.id.widget_tile_row, tileView)
-                                if (index == 0 && pair.size == 2) {
-                                    rowViews.addView(R.id.widget_tile_row, RemoteViews(context.packageName, R.layout.widget_tile_spacer_gap))
-                                } else if (pair.size == 1) {
-                                    rowViews.addView(R.id.widget_tile_row, RemoteViews(context.packageName, R.layout.widget_tile_spacer_gap))
-                                    rowViews.addView(R.id.widget_tile_row, RemoteViews(context.packageName, R.layout.widget_tile_spacer))
-                                }
-                            }
-                            addView(R.id.widget_details, rowViews)
-                            freeHeight -= neededH
-                            rowsAdded++
-                            count++
-                        }
-                        if (rowsAdded > 0 || timestampFitsWidth) {
-                            addMetric(timestampText, 11, colors.onSurfaceVariant.toArgb())
-                        }
-                    } else {
-                        tempText?.let { addMetric(it, 13, bodyInk.toArgb(), "Battery temperature $it") }
-                        val timestampFits = addMetric(timestampText, 11, colors.onSurfaceVariant.toArgb())
-                        if (timestampFits && reading.isCharging) reading.powerWatts?.let {
-                            val watts = String.format(Locale.getDefault(), "%.1f W", it)
-                            addMetric(watts, 13, bodyInk.toArgb(), "Charging power $watts at $time")
-                        }
-                        reading.voltageMv?.let {
-                            val volts = String.format(Locale.getDefault(), "%.2f V", it / 1000.0)
-                            addMetric(volts, 12, colors.onSurfaceVariant.toArgb(), "Battery voltage $volts")
-                        }
-                        (reading.currentNowMa ?: reading.currentAverageMa)?.let { ma ->
-                            val formatted = String.format(Locale.getDefault(), "%+d mA", ma)
-                            addMetric(formatted, 12, colors.onSurfaceVariant.toArgb(), "Battery current $formatted")
-                        }
-                        reading.chargeCounterMah?.let { mah ->
-                            val formatted = String.format(Locale.getDefault(), "%,d mAh", mah)
-                            addMetric(formatted, 12, colors.onSurfaceVariant.toArgb(), "Remaining charge $formatted")
-                        }
-                        formatHealth(reading.health)?.let { healthLabel ->
-                            addMetric("Health: $healthLabel", 12, colors.onSurfaceVariant.toArgb())
-                        }
+                    val item = metricRow.items.single()
+                    val chip = metricRow.chip
+                    val metric = RemoteViews(context.packageName, if (chip) R.layout.widget_state_chip else R.layout.widget_metric)
+                    val color = when {
+                        chip -> onContainer
+                        item.font == 11 -> colors.onSurfaceVariant
+                        else -> bodyInk
                     }
+                    if (chip) metric.setInt(R.id.widget_chip, "setColorFilter", container.toArgb())
+                    val insetX = if (chip) dp(8f) else 0
+                    val insetY = if (chip) dp(2f) else 0
+                    metric.setTextViewText(R.id.widget_value, item.value)
+                    metric.setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_PX, sp(item.font))
+                    metric.setTextColor(R.id.widget_value, color.toArgb())
+                    metric.setContentDescription(R.id.widget_value, item.description)
+                    metric.setViewPadding(R.id.widget_value, metricRow.gapX + insetX, metricRow.gapY + insetY, insetX, insetY)
+                    addView(R.id.widget_details, metric)
                 }
             }
-            setViewVisibility(R.id.widget_details, if (count > 0) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.widget_details, if (fit.rows.isEmpty()) View.GONE else View.VISIBLE)
             setContentDescription(R.id.widget_level, "$level, $status")
         }
     }
+
+    private enum class Shape { STRIP, SIDE, STACK, NARROW }
+
+    private data class Detail(
+        val value: String, val description: String, val font: Int, val width: Int, val height: Int,
+        val tile: MetricTile?, val tileWidth: Int
+    )
+
+    private data class DetailRow(
+        val items: MutableList<Detail>, val tiles: Boolean, val chip: Boolean, val gapY: Int, val gapX: Int
+    )
+
+    private data class Fit(
+        val shape: Shape, val dialDp: Float, val topPad: Int, val endPad: Int, val mini: Boolean, val levelSize: Int,
+        val rows: List<DetailRow>, val score: Int, val style: Int
+    )
 
     // Continuous 270-degree Material 3 Expressive arc gauge.
     private fun expressiveArcGauge(level: Int?, accent: Int, track: Int, pixels: Int): Bitmap {
@@ -553,7 +586,6 @@ internal object BatteryOverviewWidget {
     private fun buildDetailTiles(
         reading: BatteryTelemetry,
         tempText: String?,
-        includePower: Boolean,
         colors: androidx.compose.material3.ColorScheme,
         amoledDark: Boolean
     ): List<MetricTile> {
@@ -583,28 +615,26 @@ internal object BatteryOverviewWidget {
                 pill = tempAlert || highlightTemp
             )
         }
-        if (includePower) {
-            reading.powerWatts?.let {
-                val watts = String.format(Locale.getDefault(), "%.1f W", it)
-                val highlightPower = !amoledDark && reading.isCharging
-                tiles += MetricTile(
-                    label = "POWER",
-                    value = watts,
-                    description = if (reading.isCharging) "Charging power $watts" else "Power draw $watts",
-                    bgColor = if (highlightPower) colors.secondaryContainer.toArgb() else null,
-                    valueColor = if (highlightPower) colors.onSecondaryContainer.toArgb() else null,
-                    labelColor = if (highlightPower) colors.onSecondaryContainer.toArgb() else null,
-                    pill = highlightPower
-                )
-            }
-        }
-        (reading.currentNowMa ?: reading.currentAverageMa)?.let { ma ->
-            val current = String.format(Locale.getDefault(), "%+d mA", ma)
-            tiles += MetricTile("CURRENT", current, "Battery current $current")
+        reading.powerWatts?.let {
+            val watts = String.format(Locale.getDefault(), "%.1f W", it)
+            val highlightPower = !amoledDark && reading.isCharging
+            tiles += MetricTile(
+                label = "POWER",
+                value = watts,
+                description = if (reading.isCharging) "Charging power $watts" else "Power draw $watts",
+                bgColor = if (highlightPower) colors.secondaryContainer.toArgb() else null,
+                valueColor = if (highlightPower) colors.onSecondaryContainer.toArgb() else null,
+                labelColor = if (highlightPower) colors.onSecondaryContainer.toArgb() else null,
+                pill = highlightPower
+            )
         }
         reading.voltageMv?.let { mv ->
             val volts = String.format(Locale.getDefault(), "%.2f V", mv / 1000.0)
             tiles += MetricTile("VOLTAGE", volts, "Battery voltage $volts")
+        }
+        (reading.currentNowMa ?: reading.currentAverageMa)?.let { ma ->
+            val current = String.format(Locale.getDefault(), "%+d mA", ma)
+            tiles += MetricTile("CURRENT", current, "Battery current $current")
         }
         reading.chargeCounterMah?.let { mah ->
             val charge = String.format(Locale.getDefault(), "%,d mAh", mah)

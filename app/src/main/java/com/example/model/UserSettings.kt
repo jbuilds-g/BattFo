@@ -11,6 +11,14 @@ enum class TemperatureUnit {
     FAHRENHEIT
 }
 
+enum class WidgetRefreshInterval(val minutes: Int) {
+    OFF(0), FIFTEEN_MINUTES(15), THIRTY_MINUTES(30), HOURLY(60);
+
+    companion object {
+        fun fromMinutes(minutes: Int) = entries.firstOrNull { it.minutes == minutes } ?: HOURLY
+    }
+}
+
 data class UserSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = true,
@@ -28,5 +36,6 @@ data class UserSettings(
     val highTempThresholdC: Float = 42.0f,
     val slowChargingAlertEnabled: Boolean = false,
     val unusualDrainAlertEnabled: Boolean = false,
-    val backgroundMonitoringEnabled: Boolean = false
+    val backgroundMonitoringEnabled: Boolean = false,
+    val widgetRefreshInterval: WidgetRefreshInterval = WidgetRefreshInterval.HOURLY
 )

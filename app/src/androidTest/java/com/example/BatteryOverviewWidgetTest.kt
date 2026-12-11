@@ -67,7 +67,7 @@ class BatteryOverviewWidgetTest {
         assertTrue(small.any { it.endsWith("%") })
         assertFalse(small.any { it.startsWith("Updated ") })
         assertTrue(medium.any { it.endsWith("%") })
-        assertTrue(medium.any { it.startsWith("Updated ") })
+        assertTrue(medium.any { it.startsWith("Updated ") || it.contains(" W · ") })
     }
 
     @Test
@@ -85,16 +85,15 @@ class BatteryOverviewWidgetTest {
                 for ((w, h) in sizes) {
                     val labels = renderAt(context, SizeF(w.toFloat(), h.toFloat()), reading)
                     assertTrue("Missing level at ${w}x$h, scale $scale", "100%" in labels)
-                    if (labels.any { it.endsWith(" W") }) assertTrue(labels.any { it.startsWith("Updated ") })
                     if (scale == 1f && w == 400) {
                         assertTrue(labels.any { it.startsWith("Full in ") })
-                        assertTrue(labels.any { it.endsWith("°F") })
-                        if (h == 180) assertTrue(labels.any { it.endsWith(" W") })
+                        assertTrue(labels.any { it.startsWith("8.3 W · ") })
+                        if (h == 180) assertTrue(labels.any { it.endsWith("°F") })
                     }
                 }
                 val sparse = renderAt(context, SizeF(300f, 180f), reading.copy(
                     temperatureC = null, powerWatts = null, estimatedTimeRemainingSeconds = null))
-                assertFalse(sparse.any { it.contains("°") || it.startsWith("Full in") || it.endsWith(" W") })
+                assertFalse(sparse.any { it.contains("°") || it.startsWith("Full in") || it.contains(" W · ") })
                 assertTrue("—" in renderAt(context, SizeF(48f, 40f), null))
             }
         }

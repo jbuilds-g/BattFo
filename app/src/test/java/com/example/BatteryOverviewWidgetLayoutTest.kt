@@ -95,18 +95,10 @@ class BatteryOverviewWidgetLayoutTest {
                     settings = UserSettings(temperatureUnit = TemperatureUnit.FAHRENHEIT)
                 )
                 assertTrue("Missing 100% at ${w}x$h, scale $scale", "100%" in labels)
-                if (labels.any { it.endsWith(" W") }) {
-                    assertTrue(
-                        "Charging power shown without reading time at ${w}x$h, scale $scale",
-                        labels.any { it.startsWith("Updated ") }
-                    )
-                }
                 if (scale == 1f && w == 400) {
+                    assertTrue("Missing measured watts at ${w}x$h: $labels", labels.any { it.startsWith("8.3 W · ") })
                     assertTrue("Missing estimate at ${w}x$h", labels.any { it.startsWith("Full in ") })
-                    assertTrue("Missing Fahrenheit temp at ${w}x$h", labels.any { it.endsWith("°F") })
-                    if (h == 180) {
-                        assertTrue("Missing charging power at ${w}x$h; labels=$labels", labels.any { it.endsWith(" W") })
-                    }
+                    if (h >= 180) assertTrue("Missing Fahrenheit temp at ${w}x$h", labels.any { it.endsWith("°F") })
                 }
             }
 
@@ -121,7 +113,7 @@ class BatteryOverviewWidgetLayoutTest {
                 ),
                 settings = UserSettings(temperatureUnit = TemperatureUnit.FAHRENHEIT)
             )
-            assertFalse(sparse.any { it.contains("°") || it.startsWith("Full in") || it.endsWith(" W") })
+            assertFalse(sparse.any { it.contains("°") || it.startsWith("Full in") || it.contains(" W · ") })
 
             // Null reading at minimum size
             val missing = renderAndVerifyBounds(
@@ -169,12 +161,29 @@ class BatteryOverviewWidgetLayoutTest {
         assertTrue(labels.any { it.startsWith("Charging") })
         assertTrue(labels.any { it.startsWith("Full in ") })
         assertTrue(labels.any { it.endsWith("°F") })
-        assertTrue(labels.any { it.endsWith(" W") })
+        assertTrue(labels.any { it.contains(" W · ") })
         assertTrue(labels.any { it.endsWith(" mA") })
         assertTrue(labels.any { it.endsWith(" V") })
         assertTrue(labels.any { it.endsWith(" mAh") })
-        assertTrue("Good" in labels)
-        assertTrue(labels.any { it.startsWith("Updated ") })
+        assertTrue(labels.any { it == "Good" || it == "Health: Good" })
+        assertTrue(labels.any { it.startsWith("8.3 W · ") && it.substringAfter(" · ").isNotBlank() })
+    }
+
+    @Test
+    fun growingPastOldAspectBreakpointKeepsThePriorityReadings() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            val config = Configuration(app.resources.configuration).apply { fontScale = scale }
+            val context = app.createConfigurationContext(config)
+            fun priority(height: Float): List<Boolean> {
+                val labels = renderAndVerifyBounds(context, SizeF(260f, height), fullChargingReading, UserSettings())
+                return listOf(labels.any { it.startsWith("Charging") }, labels.any { it.contains(" W · ") },
+                    labels.any { it.startsWith("Full in ") }, labels.any { it.endsWith("°C") })
+            }
+            val small = priority(178f)
+            val large = priority(182f)
+            assertTrue("Dropped readings at scale $scale: $small -> $large", small.indices.all { !small[it] || large[it] })
+        }
     }
 
     @Test
@@ -228,9 +237,14 @@ class BatteryOverviewWidgetLayoutTest {
         val labels = host.descendants.filterIsInstance<TextView>()
             .filter { it.visibility == View.VISIBLE }
             .toList()
+        val refresh = host.findViewById<View>(com.jbuilds.battfo.R.id.widget_refresh)
+        val refreshBounds = if (refresh?.visibility == View.VISIBLE) Rect(0, 0, refresh.width, refresh.height).also {
+            host.offsetDescendantRectToMyCoords(refresh, it)
+        } else null
         for (label in labels) {
             val bounds = Rect(0, 0, label.width, label.height)
             host.offsetDescendantRectToMyCoords(label, bounds)
+            if (refreshBounds != null) assertFalse("Refresh overlaps ${label.text} at $size", Rect.intersects(bounds, refreshBounds))
             val message = "${label.text} at $size and font scale ${context.resources.configuration.fontScale}"
             assertTrue(
                 "Out of bounds: $message ($bounds vs ${width}x$height)",

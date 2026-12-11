@@ -2,6 +2,7 @@ package com.example.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.model.WidgetRefreshInterval
 import com.example.model.TemperatureUnit
 import com.example.model.ThemeMode
 import com.example.model.UserSettings
@@ -23,6 +24,7 @@ class SettingsPreferences(context: Context) {
         val tempUnit = runCatching { TemperatureUnit.valueOf(tempUnitStr) }.getOrDefault(TemperatureUnit.CELSIUS)
 
         return UserSettings(
+            widgetRefreshInterval = WidgetRefreshInterval.fromMinutes(prefs.getInt("widget_refresh_minutes", 60)),
             themeMode = themeMode,
             useDynamicColor = prefs.getBoolean("dynamic_color", true),
             amoledMode = prefs.getBoolean("amoled_mode", false),
@@ -49,6 +51,7 @@ class SettingsPreferences(context: Context) {
 
     fun updateSettings(newSettings: UserSettings) {
         prefs.edit()
+            .putInt("widget_refresh_minutes", newSettings.widgetRefreshInterval.minutes)
             .putString("theme_mode", newSettings.themeMode.name)
             .putBoolean("dynamic_color", newSettings.useDynamicColor)
             .putBoolean("amoled_mode", newSettings.amoledMode)
