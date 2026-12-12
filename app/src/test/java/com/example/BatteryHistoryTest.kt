@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.BattFoDatabase
@@ -14,6 +15,7 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,9 +51,25 @@ class BatteryHistoryTest {
         }
         assertFalse(repository.restoreBackupJson(malformed.toString()))
         assertEquals(75, snapshots.getAllSnapshotsList().single().percentage)
-        repository.clearAllHistory()
-        assertTrue(repository.restoreBackupJson(backup))
-        assertEquals(75, snapshots.getAllSnapshotsList().single().percentage)
+        val file = kotlin.io.path.createTempFile(context.cacheDir.toPath(), suffix = ".battfo").toFile()
+        try {
+            file.writeText(backup)
+            repository.clearAllHistory()
+            snapshots.insert(snapshot.copy(percentage = 42))
+            val preview = repository.readBackup(Uri.fromFile(file))
+            assertNotNull(preview)
+            assertEquals(75, preview!!.snapshots.single().percentage)
+            assertEquals(42, snapshots.getAllSnapshotsList().single().percentage)
+
+            file.writeText(malformed.toString())
+            assertEquals(null, repository.readBackup(Uri.fromFile(file)))
+            assertEquals(42, snapshots.getAllSnapshotsList().single().percentage)
+
+            assertTrue(repository.restoreBackup(preview))
+            assertEquals(75, snapshots.getAllSnapshotsList().single().percentage)
+        } finally {
+            file.delete()
+        }
 
         snapshots.insert(snapshot.copy(timestamp = snapshot.timestamp - 2 * 24 * 60 * 60 * 1000L))
         repository.preferences.updateSettings(repository.preferences.settings.value.copy(dataRetentionDays = 1))

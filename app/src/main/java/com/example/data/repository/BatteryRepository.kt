@@ -38,6 +38,13 @@ import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.max
 
+internal class PreparedBackup(
+    val exportedAt: Long?,
+    val settings: UserSettings,
+    val snapshots: List<BatterySnapshotEntity>,
+    val sessions: List<ChargingSessionEntity>
+)
+
 class BatteryRepository(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val database = BattFoDatabase.getInstance(context)
@@ -402,120 +409,145 @@ class BatteryRepository(private val context: Context) {
         }
     }
 
-    suspend fun restoreBackupFromUri(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+    internal suspend fun readBackup(uri: Uri): PreparedBackup? = withContext(Dispatchers.IO) {
         try {
             val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                ?: return@withContext false
-            restoreBackupJson(json)
+                ?: return@withContext null
+            parseBackup(json)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            false
+            null
         }
     }
 
-    suspend fun restoreBackupJson(jsonString: String): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val root = JSONObject(jsonString)
-            if (root.optString("backupType") != "battfo-backup") return@withContext false
-            if (root.optInt("schemaVersion", -1) != 1) return@withContext false
+    suspend fun restoreBackupFromUri(uri: Uri): Boolean =
+        readBackup(uri)?.let { restoreBackup(it) } ?: false
 
-            val settingsJson = root.getJSONObject("settings")
-            val historyJson = root.getJSONObject("batteryHistory")
-            val snapshotArray = historyJson.getJSONArray("snapshots")
-            val sessionArray = historyJson.getJSONArray("chargingSessions")
+    suspend fun restoreBackupJson(jsonString: String): Boolean {
+        val backup = withContext(Dispatchers.IO) {
+            try {
+                parseBackup(jsonString)
+            } catch (_: org.json.JSONException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
+        return backup?.let { restoreBackup(it) } ?: false
+    }
 
-            val themeMode = runCatching {
-                com.example.model.ThemeMode.valueOf(
-                    settingsJson.optString("themeMode", com.example.model.ThemeMode.SYSTEM.name)
-                )
-            }.getOrDefault(com.example.model.ThemeMode.SYSTEM)
+    private fun parseBackup(jsonString: String): PreparedBackup {
+        val root = JSONObject(jsonString)
+        require(root.optString("backupType") == "battfo-backup")
+        require(root.optInt("schemaVersion", -1) == 1)
 
-            val temperatureUnit = runCatching {
-                com.example.model.TemperatureUnit.valueOf(
-                    settingsJson.optString("temperatureUnit", com.example.model.TemperatureUnit.CELSIUS.name)
-                )
-            }.getOrDefault(com.example.model.TemperatureUnit.CELSIUS)
+        val settingsJson = root.getJSONObject("settings")
+        val historyJson = root.getJSONObject("batteryHistory")
+        val snapshotArray = historyJson.getJSONArray("snapshots")
+        val sessionArray = historyJson.getJSONArray("chargingSessions")
 
-            val restoredSettings = com.example.model.UserSettings(
-                themeMode = themeMode,
-                useDynamicColor = settingsJson.optBoolean("useDynamicColor", true),
-                amoledMode = settingsJson.optBoolean("amoledMode", false),
-                temperatureUnit = temperatureUnit,
-                configuredCapacityMah = settingsJson.optInt("configuredCapacityMah", 4500),
-                dataRetentionDays = settingsJson.optInt("dataRetentionDays", 7),
-                widgetRefreshInterval = WidgetRefreshInterval.fromMinutes(settingsJson.optInt("widgetRefreshMinutes", 60)),
-                samplingIntervalSeconds = settingsJson.optInt("samplingIntervalSeconds", 30),
-                enhancedRuntimeEstimation = settingsJson.optBoolean("enhancedRuntimeEstimation", false),
-                lowBatteryAlertEnabled = settingsJson.optBoolean("lowBatteryAlertEnabled", false),
-                lowBatteryThreshold = settingsJson.optInt("lowBatteryThreshold", 20),
-                fullChargeAlertEnabled = settingsJson.optBoolean("fullChargeAlertEnabled", false),
-                fullChargeThreshold = settingsJson.optInt("fullChargeThreshold", 80),
-                highTempAlertEnabled = settingsJson.optBoolean("highTempAlertEnabled", false),
-                highTempThresholdC = settingsJson.optDouble("highTempThresholdC", 42.0).toFloat(),
-                slowChargingAlertEnabled = settingsJson.optBoolean("slowChargingAlertEnabled", false),
-                unusualDrainAlertEnabled = settingsJson.optBoolean("unusualDrainAlertEnabled", false),
-                backgroundMonitoringEnabled = settingsJson.optBoolean("backgroundMonitoringEnabled", false)
+        val themeMode = runCatching {
+            com.example.model.ThemeMode.valueOf(
+                settingsJson.optString("themeMode", com.example.model.ThemeMode.SYSTEM.name)
             )
+        }.getOrDefault(com.example.model.ThemeMode.SYSTEM)
 
-            val restoredSnapshots = buildList {
-                for (i in 0 until snapshotArray.length()) {
-                    val obj = snapshotArray.getJSONObject(i)
-                    add(
-                        BatterySnapshotEntity(
-                            timestamp = obj.getLong("timestamp"),
-                            percentage = obj.getInt("percentage").also { require(it in 0..100) },
-                            status = obj.optString("status", "UNKNOWN"),
-                            plugType = obj.optString("plugType", "UNPLUGGED"),
-                            voltageMv = if (obj.isNull("voltageMv")) null else obj.getInt("voltageMv"),
-                            temperatureC = if (obj.isNull("temperatureC")) null else obj.getDouble("temperatureC").toFloat(),
-                            currentNowMa = if (obj.isNull("currentNowMa")) null else obj.getInt("currentNowMa"),
-                            currentAverageMa = if (obj.isNull("currentAverageMa")) null else obj.getInt("currentAverageMa"),
-                            powerWatts = if (obj.isNull("powerWatts")) null else obj.getDouble("powerWatts"),
-                            isScreenOn = obj.optBoolean("isScreenOn", true)
-                        )
+        val temperatureUnit = runCatching {
+            com.example.model.TemperatureUnit.valueOf(
+                settingsJson.optString("temperatureUnit", com.example.model.TemperatureUnit.CELSIUS.name)
+            )
+        }.getOrDefault(com.example.model.TemperatureUnit.CELSIUS)
+
+        val restoredSettings = com.example.model.UserSettings(
+            themeMode = themeMode,
+            useDynamicColor = settingsJson.optBoolean("useDynamicColor", true),
+            amoledMode = settingsJson.optBoolean("amoledMode", false),
+            temperatureUnit = temperatureUnit,
+            configuredCapacityMah = settingsJson.optInt("configuredCapacityMah", 4500),
+            dataRetentionDays = settingsJson.optInt("dataRetentionDays", 7),
+            widgetRefreshInterval = WidgetRefreshInterval.fromMinutes(settingsJson.optInt("widgetRefreshMinutes", 60)),
+            samplingIntervalSeconds = settingsJson.optInt("samplingIntervalSeconds", 30),
+            enhancedRuntimeEstimation = settingsJson.optBoolean("enhancedRuntimeEstimation", false),
+            lowBatteryAlertEnabled = settingsJson.optBoolean("lowBatteryAlertEnabled", false),
+            lowBatteryThreshold = settingsJson.optInt("lowBatteryThreshold", 20),
+            fullChargeAlertEnabled = settingsJson.optBoolean("fullChargeAlertEnabled", false),
+            fullChargeThreshold = settingsJson.optInt("fullChargeThreshold", 80),
+            highTempAlertEnabled = settingsJson.optBoolean("highTempAlertEnabled", false),
+            highTempThresholdC = settingsJson.optDouble("highTempThresholdC", 42.0).toFloat(),
+            slowChargingAlertEnabled = settingsJson.optBoolean("slowChargingAlertEnabled", false),
+            unusualDrainAlertEnabled = settingsJson.optBoolean("unusualDrainAlertEnabled", false),
+            backgroundMonitoringEnabled = settingsJson.optBoolean("backgroundMonitoringEnabled", false)
+        )
+
+        val restoredSnapshots = buildList {
+            for (i in 0 until snapshotArray.length()) {
+                val obj = snapshotArray.getJSONObject(i)
+                add(
+                    BatterySnapshotEntity(
+                        timestamp = obj.getLong("timestamp"),
+                        percentage = obj.getInt("percentage").also { require(it in 0..100) },
+                        status = obj.optString("status", "UNKNOWN"),
+                        plugType = obj.optString("plugType", "UNPLUGGED"),
+                        voltageMv = if (obj.isNull("voltageMv")) null else obj.getInt("voltageMv"),
+                        temperatureC = if (obj.isNull("temperatureC")) null else obj.getDouble("temperatureC").toFloat(),
+                        currentNowMa = if (obj.isNull("currentNowMa")) null else obj.getInt("currentNowMa"),
+                        currentAverageMa = if (obj.isNull("currentAverageMa")) null else obj.getInt("currentAverageMa"),
+                        powerWatts = if (obj.isNull("powerWatts")) null else obj.getDouble("powerWatts"),
+                        isScreenOn = obj.optBoolean("isScreenOn", true)
                     )
-                }
+                )
             }
+        }
 
-            val restoredSessions = buildList {
-                for (i in 0 until sessionArray.length()) {
-                    val obj = sessionArray.getJSONObject(i)
-                    val startTime = obj.getLong("startTime")
-                    val lastSampleTime = if (obj.isNull("lastSampleTime")) null else obj.getLong("lastSampleTime")
-                    val endTime = if (obj.isNull("endTime")) null else obj.getLong("endTime")
-                    add(
-                        ChargingSessionEntity(
-                            startTime = startTime,
-                            endTime = endTime ?: lastSampleTime ?: startTime,
-                            startPercentage = obj.getInt("startPercentage").also { require(it in 0..100) },
-                            endPercentage = obj.getInt("endPercentage").also { require(it in 0..100) },
-                            plugType = obj.optString("plugType", "AC"),
-                            peakCurrentMa = obj.optInt("peakCurrentMa", 0),
-                            avgCurrentMa = obj.optInt("avgCurrentMa", 0),
-                            peakWattage = obj.optDouble("peakWattage", 0.0),
-                            avgWattage = obj.optDouble("avgWattage", 0.0),
-                            maxTemperatureC = obj.optDouble("maxTemperatureC", 0.0).toFloat(),
-                            isCompleted = true,
-                            lastSampleTime = lastSampleTime,
-                            currentSampleCount = obj.optLong("currentSampleCount", 0).also { require(it in 0..Int.MAX_VALUE.toLong()) },
-                            currentTotalMa = obj.optLong("currentTotalMa", 0).also { require(it in 0..Int.MAX_VALUE.toLong() * 20_000) },
-                            powerSampleCount = obj.optLong("powerSampleCount", 0).also { require(it in 0..Int.MAX_VALUE.toLong()) },
-                            powerTotalWatts = obj.optDouble("powerTotalWatts", 0.0).also { require(it in 0.0..Int.MAX_VALUE * 200.0) }
-                        )
+        val restoredSessions = buildList {
+            for (i in 0 until sessionArray.length()) {
+                val obj = sessionArray.getJSONObject(i)
+                val startTime = obj.getLong("startTime")
+                val lastSampleTime = if (obj.isNull("lastSampleTime")) null else obj.getLong("lastSampleTime")
+                val endTime = if (obj.isNull("endTime")) null else obj.getLong("endTime")
+                add(
+                    ChargingSessionEntity(
+                        startTime = startTime,
+                        endTime = endTime ?: lastSampleTime ?: startTime,
+                        startPercentage = obj.getInt("startPercentage").also { require(it in 0..100) },
+                        endPercentage = obj.getInt("endPercentage").also { require(it in 0..100) },
+                        plugType = obj.optString("plugType", "AC"),
+                        peakCurrentMa = obj.optInt("peakCurrentMa", 0),
+                        avgCurrentMa = obj.optInt("avgCurrentMa", 0),
+                        peakWattage = obj.optDouble("peakWattage", 0.0),
+                        avgWattage = obj.optDouble("avgWattage", 0.0),
+                        maxTemperatureC = obj.optDouble("maxTemperatureC", 0.0).toFloat(),
+                        isCompleted = true,
+                        lastSampleTime = lastSampleTime,
+                        currentSampleCount = obj.optLong("currentSampleCount", 0).also { require(it in 0..Int.MAX_VALUE.toLong()) },
+                        currentTotalMa = obj.optLong("currentTotalMa", 0).also { require(it in 0..Int.MAX_VALUE.toLong() * 20_000) },
+                        powerSampleCount = obj.optLong("powerSampleCount", 0).also { require(it in 0..Int.MAX_VALUE.toLong()) },
+                        powerTotalWatts = obj.optDouble("powerTotalWatts", 0.0).also { require(it in 0.0..Int.MAX_VALUE * 200.0) }
                     )
-                }
+                )
             }
+        }
 
+        return PreparedBackup(
+            root.optLong("exportTime").takeIf { it > 0 },
+            restoredSettings,
+            restoredSnapshots,
+            restoredSessions
+        )
+    }
+
+    internal suspend fun restoreBackup(backup: PreparedBackup): Boolean = withContext(Dispatchers.IO) {
+        try {
             stateMutex.withLock {
                 database.withTransaction {
                     snapshotDao.deleteAll()
                     sessionDao.deleteAll()
-                    if (restoredSnapshots.isNotEmpty()) snapshotDao.insertAll(restoredSnapshots)
-                    if (restoredSessions.isNotEmpty()) sessionDao.insertAll(restoredSessions)
+                    if (backup.snapshots.isNotEmpty()) snapshotDao.insertAll(backup.snapshots)
+                    if (backup.sessions.isNotEmpty()) sessionDao.insertAll(backup.sessions)
                 }
                 resetTrackingState()
-                preferences.updateSettings(restoredSettings)
+                preferences.updateSettings(backup.settings)
             }
             true
         } catch (cancelled: CancellationException) {

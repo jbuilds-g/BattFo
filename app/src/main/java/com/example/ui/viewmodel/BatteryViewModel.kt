@@ -7,6 +7,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.BatterySnapshotEntity
 import com.example.data.local.entity.ChargingSessionEntity
+import com.example.data.repository.PreparedBackup
+import kotlinx.coroutines.CancellationException
 import com.example.model.BatteryTelemetry
 import com.example.model.TemperatureUnit
 import com.example.model.UserSettings
@@ -82,19 +84,49 @@ class BatteryViewModel(application: Application) : AndroidViewModel(application)
         repository.preferences.resetSettings()
     }
 
-    fun clearAllHistory() {
-        viewModelScope.launch {
-            repository.clearAllHistory()
+    suspend fun clearAllHistory(): Boolean = try {
+        repository.clearAllHistory()
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
+    private val _backupState = MutableStateFlow<BackupState>(BackupState.Idle)
+    internal val backupState = _backupState.asStateFlow()
+
+    fun exportBackup(uri: Uri) {
+        runBackupOperation("Saving backup…") {
+            if (repository.exportBackupToUri(uri)) BackupState.Message("Backup saved")
+            else BackupState.Message("Couldn't save the backup. Choose a writable location.", error = true)
         }
     }
 
-    suspend fun createBackupJson(): String = repository.createBackupJson()
+    fun previewBackup(uri: Uri) {
+        runBackupOperation("Checking backup…") {
+            repository.readBackup(uri)?.let { BackupState.Preview(it) }
+                ?: BackupState.Message("Couldn't read this file as a BattFo backup.", error = true)
+        }
+    }
 
-    suspend fun restoreBackupJson(jsonString: String): Boolean = repository.restoreBackupJson(jsonString)
+    fun confirmRestore() {
+        val preview = _backupState.value as? BackupState.Preview ?: return
+        runBackupOperation("Restoring backup…") {
+            if (repository.restoreBackup(preview.backup)) BackupState.Message("Backup restored")
+            else BackupState.Message("Couldn't restore the backup.", error = true)
+        }
+    }
 
-    suspend fun exportBackupToUri(uri: Uri): Boolean = repository.exportBackupToUri(uri)
+    fun dismissBackupState() {
+        if (_backupState.value !is BackupState.Working) _backupState.value = BackupState.Idle
+    }
 
-    suspend fun restoreBackupFromUri(uri: Uri): Boolean = repository.restoreBackupFromUri(uri)
+    private fun runBackupOperation(label: String, operation: suspend () -> BackupState) {
+        if (_backupState.value is BackupState.Working) return
+        _backupState.value = BackupState.Working(label)
+        viewModelScope.launch { _backupState.value = operation() }
+    }
 
     fun formatTemperature(tempC: Float?): String {
         if (tempC == null) return "Unavailable"
@@ -106,4 +138,11 @@ class BatteryViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
+}
+
+internal sealed interface BackupState {
+    data object Idle : BackupState
+    data class Working(val label: String) : BackupState
+    data class Preview(val backup: PreparedBackup) : BackupState
+    data class Message(val text: String, val error: Boolean = false) : BackupState
 }

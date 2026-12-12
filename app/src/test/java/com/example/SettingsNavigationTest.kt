@@ -1,0 +1,66 @@
+package com.example
+
+import android.net.Uri
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.example.ui.BattFoApp
+import com.example.ui.BattFoDestination
+import com.example.ui.theme.BattFoTheme
+import com.example.ui.viewmodel.BatteryViewModel
+import java.io.File
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w400dp-h880dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class SettingsNavigationTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun backupHasItsOwnPageAndBackReturnsToDataSettings() {
+        val app = ApplicationProvider.getApplicationContext<BattFoApplication>()
+        val viewModel = BatteryViewModel(app)
+        compose.setContent {
+            BattFoTheme(dynamicColor = false) {
+                BattFoApp(viewModel, requestedDestination = BattFoDestination.SETTINGS)
+            }
+        }
+        compose.onNodeWithText("Data & storage").performClick()
+        compose.onNodeWithText("Backup & restore").performClick()
+        compose.onNodeWithText("Export backup").assertIsDisplayed()
+        compose.onNodeWithText("Choose backup file").assertIsDisplayed()
+        compose.onNodeWithText("Clear battery history").assertDoesNotExist()
+        compose.onNodeWithText("Reset settings").assertDoesNotExist()
+
+        val file = File.createTempFile("settings-preview", ".battfo", app.cacheDir)
+        try {
+            file.writeText("""{"backupType":"battfo-backup","schemaVersion":1,"settings":{},
+                "batteryHistory":{"snapshots":[],"chargingSessions":[]}}""")
+            compose.runOnIdle { viewModel.previewBackup(Uri.fromFile(file)) }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Restore this backup?").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("0 battery readings", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Replace and restore").assertIsDisplayed()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Restore this backup?").assertDoesNotExist()
+        } finally {
+            file.delete()
+        }
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Backup & restore").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Battery monitoring").assertIsDisplayed()
+    }
+}

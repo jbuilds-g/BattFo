@@ -1,5 +1,8 @@
 package com.example.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import com.example.ui.screens.SettingsPage
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -186,6 +189,14 @@ fun BattFoApp(
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(BattFoDestination.DASHBOARD) }
 
+    var settingsPage by rememberSaveable { mutableStateOf(SettingsPage.ROOT) }
+    val inSettings = currentDestination == BattFoDestination.SETTINGS
+    val inSettingsPage = inSettings && settingsPage != SettingsPage.ROOT
+    val settingsBack = {
+        settingsPage = if (settingsPage == SettingsPage.BACKUP) SettingsPage.DATA else SettingsPage.ROOT
+    }
+    BackHandler(enabled = inSettingsPage, onBack = settingsBack)
+
     androidx.compose.runtime.LaunchedEffect(requestedDestination) {
         if (requestedDestination != null) {
             currentDestination = requestedDestination
@@ -207,8 +218,17 @@ fun BattFoApp(
         Scaffold(
             topBar = {
                 CenterAlignedTopAppBar(
+                    navigationIcon = {
+                        if (inSettingsPage) {
+                            IconButton(onClick = settingsBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
+                        }
+                    },
                     title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (inSettings) {
+                            Text(settingsPage.title, style = MaterialTheme.typography.titleLarge)
+                        } else Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Bolt,
                                 contentDescription = null,
@@ -230,7 +250,9 @@ fun BattFoApp(
                 )
             },
             bottomBar = {
-                Box(
+                if (inSettingsPage) {
+                    Spacer(Modifier.navigationBarsPadding())
+                } else Box(
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding()
                         .padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
                     contentAlignment = Alignment.Center
@@ -291,7 +313,7 @@ fun BattFoApp(
                         BattFoDestination.DETAILS -> DetailsScreen(viewModel = viewModel)
                         BattFoDestination.CHARGING -> ChargingScreen(viewModel = viewModel)
                         BattFoDestination.HISTORY -> HistoryScreen(viewModel = viewModel)
-                        BattFoDestination.SETTINGS -> SettingsScreen(viewModel = viewModel)
+                        BattFoDestination.SETTINGS -> SettingsScreen(viewModel, settingsPage) { settingsPage = it }
                     }
                 }
             }
