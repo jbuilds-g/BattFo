@@ -13,7 +13,7 @@ import com.example.data.local.entity.ChargingSessionEntity
 
 @Database(
     entities = [BatterySnapshotEntity::class, ChargingSessionEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class BattFoDatabase : RoomDatabase() {
@@ -34,6 +34,13 @@ abstract class BattFoDatabase : RoomDatabase() {
             }
         }
 
+        internal val migration2To3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE battery_snapshots ADD COLUMN fullChargeCapacityMah INTEGER")
+                db.execSQL("ALTER TABLE battery_snapshots ADD COLUMN continuesObservation INTEGER")
+            }
+        }
+
         fun getInstance(context: Context): BattFoDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -41,7 +48,7 @@ abstract class BattFoDatabase : RoomDatabase() {
                     BattFoDatabase::class.java,
                     "battfo_battery.db"
                 )
-                    .addMigrations(migration1To2)
+                    .addMigrations(migration1To2, migration2To3)
                     .build()
                 INSTANCE = instance
                 instance

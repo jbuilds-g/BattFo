@@ -10,12 +10,14 @@ import com.example.data.local.SettingsPreferences
 import com.example.data.local.entity.BatterySnapshotEntity
 import com.example.data.repository.BatteryRepository
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,6 +79,24 @@ class BatteryHistoryTest {
             while (snapshots.getCount() != 1) delay(20)
         }
         assertEquals(snapshot.timestamp, snapshots.getAllSnapshotsList().single().timestamp)
+
+        val fullCharge = snapshot.copy(
+            timestamp = System.currentTimeMillis(),
+            percentage = 100,
+            status = "FULL",
+            plugType = "AC",
+            fullChargeCapacityMah = 4_100,
+            continuesObservation = true
+        )
+        snapshots.insert(fullCharge)
+        val withCapacity = repository.createBackupJson()
+        repository.clearAllHistory()
+        assertNull(repository.observeLatestFullCharge().first())
+        assertTrue(repository.restoreBackupJson(withCapacity))
+        val restoredFull = repository.observeLatestFullCharge().first()
+        assertEquals(fullCharge.fullChargeCapacityMah, restoredFull?.fullChargeCapacityMah)
+        assertEquals(fullCharge.continuesObservation, restoredFull?.continuesObservation)
+
     }
 
     @Test
@@ -93,6 +113,7 @@ class BatteryHistoryTest {
                 currentAverageMa INTEGER, powerWatts REAL, isScreenOn INTEGER NOT NULL
             )""")
             db.execSQL("CREATE INDEX index_battery_snapshots_timestamp ON battery_snapshots(timestamp)")
+            db.execSQL("INSERT INTO battery_snapshots VALUES (1, 1, 75, 'DISCHARGING', 'UNPLUGGED', NULL, NULL, NULL, NULL, NULL, 1)")
             db.execSQL("""CREATE TABLE charging_sessions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, startTime INTEGER NOT NULL,
                 endTime INTEGER, startPercentage INTEGER NOT NULL, endPercentage INTEGER NOT NULL,
@@ -105,7 +126,7 @@ class BatteryHistoryTest {
             db.version = 1
         }
         val database = Room.databaseBuilder(context, BattFoDatabase::class.java, name)
-            .addMigrations(BattFoDatabase.migration1To2)
+            .addMigrations(BattFoDatabase.migration1To2, BattFoDatabase.migration2To3)
             .build()
         try {
             val migrated = database.chargingSessionDao().getAllSessionsList().single()
@@ -113,6 +134,10 @@ class BatteryHistoryTest {
             assertEquals(1000, migrated.avgCurrentMa)
             assertEquals(4.0, migrated.avgWattage, 0.0)
             assertEquals(0L, migrated.currentSampleCount)
+            val oldSnapshot = database.batterySnapshotDao().getAllSnapshotsList().single()
+            assertEquals(75, oldSnapshot.percentage)
+            assertNull(oldSnapshot.fullChargeCapacityMah)
+            assertNull(oldSnapshot.continuesObservation)
         } finally {
             database.close()
             context.deleteDatabase(name)

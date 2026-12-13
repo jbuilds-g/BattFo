@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.os.Build
+import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChevronRight
@@ -45,10 +47,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.telemetry.BatteryCalculator
+import com.example.data.telemetry.RecordedDrain
+import com.example.model.BatteryEstimateSource
 import com.example.model.BatteryStatus
 import com.example.model.PlugType
 import com.example.ui.components.TelemetryMetricCard
@@ -142,10 +148,17 @@ fun DetailsScreen(
         return
     }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val history by viewModel.detailsHistory.collectAsStateWithLifecycle()
+    val latestFullCharge by viewModel.latestFullCharge.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    fun readingTime(timestamp: Long) = DateUtils.formatDateTime(
+        context, timestamp, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME
+    )
 
     var stateExpanded by remember { mutableStateOf(true) }
     var hardwareExpanded by remember { mutableStateOf(false) }
     var thermalExpanded by remember { mutableStateOf(false) }
+    var drainExpanded by remember { mutableStateOf(false) }
 
     val status = when (telemetry.status) {
         BatteryStatus.CHARGING -> "Charging"
@@ -163,6 +176,12 @@ fun DetailsScreen(
             .testTag("details_screen"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        TelemetryMetricCard(
+            label = "Last battery reading",
+            value = readingTime(telemetry.timestamp),
+            leadingIcon = Icons.Default.AccessTime
+        )
+
         DetailsSection(
             title = "State & Power",
             summary = "Current battery state, current, voltage and power",
@@ -220,11 +239,32 @@ fun DetailsScreen(
             }
 
             telemetry.powerWatts?.let {
+                val current = telemetry.currentNowMa ?: telemetry.currentAverageMa ?: 0
                 TelemetryMetricCard(
-                    label = "Power Draw",
+                    label = when {
+                        current > 0 -> "Power into battery"
+                        current < 0 -> "Power out of battery"
+                        else -> "Battery power"
+                    },
                     value = String.format(Locale.US, "%.3f W", it),
                     leadingIcon = Icons.Default.FlashOn,
                     subtext = "Calculated from voltage and current",
+                    isCalculated = true
+                )
+            }
+            telemetry.estimatedTimeRemainingSeconds?.let { seconds ->
+                val source = when (telemetry.estimateSource) {
+                    BatteryEstimateSource.ANDROID -> "Android’s charge estimate"
+                    BatteryEstimateSource.CHARGING_SESSION -> "This charging session’s rate"
+                    BatteryEstimateSource.CHARGING_CURRENT -> "Current and configured design capacity"
+                    BatteryEstimateSource.SCREEN_ON_HISTORY -> "Recent screen-on discharge"
+                    null -> null
+                }
+                TelemetryMetricCard(
+                    label = if (telemetry.isCharging) "Estimated time to full" else "Estimated time remaining",
+                    value = BatteryCalculator.formatEstimatedDuration(seconds),
+                    leadingIcon = Icons.Default.AccessTime,
+                    subtext = source,
                     isCalculated = true
                 )
             }
@@ -283,6 +323,17 @@ fun DetailsScreen(
                 isCalculated = true
             )
 
+            val fullCharge = telemetry.fullChargeCapacityMah ?: latestFullCharge?.fullChargeCapacityMah
+            val fullChargeTime = if (telemetry.fullChargeCapacityMah != null) telemetry.timestamp else latestFullCharge?.timestamp
+            if (fullCharge != null && fullChargeTime != null) {
+                TelemetryMetricCard(
+                    label = "Measured full-charge capacity",
+                    value = "$fullCharge mAh",
+                    leadingIcon = Icons.Default.ElectricMeter,
+                    subtext = "Fuel-gauge reading at 100% · ${readingTime(fullChargeTime)}"
+                )
+            }
+
             if (telemetry.energyCounterMwh != null) {
                 TelemetryMetricCard(
                     label = "Remaining Energy",
@@ -318,6 +369,15 @@ fun DetailsScreen(
                 )
             }
 
+            val peak = history.peakTemperature
+            TelemetryMetricCard(
+                label = "Peak temperature in the last hour",
+                value = viewModel.formatTemperature(peak?.temperatureC),
+                leadingIcon = Icons.Default.Thermostat,
+                subtext = peak?.let { "Recorded ${readingTime(it.timestamp)}" }
+                    ?: "No temperature readings recorded in the last hour."
+            )
+
             telemetry.thermalStatus?.let {
                 TelemetryMetricCard(
                     label = "Thermal Throttling State",
@@ -327,5 +387,33 @@ fun DetailsScreen(
                 )
             }
         }
+
+        DetailsSection(
+            title = "Recorded battery drain",
+            summary = "Unplugged screen-on and screen-off samples from the last 24 hours",
+            icon = Icons.Default.Timeline,
+            expanded = drainExpanded,
+            onToggle = { drainExpanded = !drainExpanded }
+        ) {
+            DrainMetric("Screen-on drain", history.screenOnDrain)
+            DrainMetric("Screen-off drain", history.screenOffDrain)
+        }
     }
+}
+
+@Composable
+private fun DrainMetric(label: String, drain: RecordedDrain?) {
+    TelemetryMetricCard(
+        label = label,
+        value = when {
+            drain == null -> "Unavailable"
+            drain.percentageLost == 0L -> "No whole-percent drop"
+            else -> String.format(Locale.getDefault(), "%.1f%%/h", drain.percentagePointsPerHour)
+        },
+        leadingIcon = Icons.Default.Speed,
+        subtext = drain?.let {
+            "${BatteryCalculator.formatEstimatedDuration(it.observedMillis / 1000)} of recorded discharge"
+        } ?: "Requires at least 15 minutes of recorded discharge.",
+        isCalculated = drain != null
+    )
 }

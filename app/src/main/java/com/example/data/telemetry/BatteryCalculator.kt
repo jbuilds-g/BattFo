@@ -1,8 +1,11 @@
 package com.example.data.telemetry
 
 import com.example.data.local.entity.BatterySnapshotEntity
+import com.example.model.BatteryEstimateSource
 import com.example.model.BatteryTelemetry
 import kotlin.math.abs
+
+data class BatteryTimeEstimate(val seconds: Long, val source: BatteryEstimateSource)
 
 object BatteryCalculator {
 
@@ -73,15 +76,15 @@ object BatteryCalculator {
      * Discharging estimates use representative active-use history only.
      * Charging prefers Android's official estimate, then historical charge rate.
      */
-    fun calculateEstimatedTimeRemaining(
+    fun calculateTimeEstimate(
         telemetry: BatteryTelemetry,
         configuredCapacityMah: Int,
         recentRatePerHour: Double?,
         activeDischargeRatePerHour: Double? = null
-    ): Long? {
+    ): BatteryTimeEstimate? {
         if (telemetry.isCharging) {
             telemetry.computedChargeTimeRemainingMs?.let { ms ->
-                if (ms > 0) return ms / 1000
+                if (ms > 0) return BatteryTimeEstimate((ms / 1000).coerceAtLeast(1), BatteryEstimateSource.ANDROID)
             }
         }
 
@@ -93,14 +96,20 @@ object BatteryCalculator {
             val remainingPercent = 100 - percentage
             if (recentRatePerHour != null && recentRatePerHour > 0.5) {
                 val hours = remainingPercent / recentRatePerHour
-                return (hours * 3600.0).toLong().coerceIn(60, 86400)
+                return BatteryTimeEstimate(
+                    (hours * 3600.0).toLong().coerceIn(60, 86400),
+                    BatteryEstimateSource.CHARGING_SESSION
+                )
             }
 
             val currentMa = (telemetry.currentNowMa ?: telemetry.currentAverageMa)?.let { abs(it) }
             if (currentMa != null && currentMa > 50) {
                 val capacityNeededMah = configuredCapacityMah * (remainingPercent / 100.0)
                 val hours = capacityNeededMah / currentMa.toDouble()
-                return (hours * 3600.0).toLong().coerceIn(60, 86400)
+                return BatteryTimeEstimate(
+                    (hours * 3600.0).toLong().coerceIn(60, 86400),
+                    BatteryEstimateSource.CHARGING_CURRENT
+                )
             }
             return null
         }
@@ -110,7 +119,10 @@ object BatteryCalculator {
         if (rate <= 0.2) return null
 
         val hours = percentage / rate
-        return (hours * 3600.0).toLong().coerceIn(300, 345600)
+        return BatteryTimeEstimate(
+            (hours * 3600.0).toLong().coerceIn(300, 345600),
+            BatteryEstimateSource.SCREEN_ON_HISTORY
+        )
     }
 
     /**

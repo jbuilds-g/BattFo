@@ -8,7 +8,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.BatterySnapshotEntity
 import com.example.data.local.entity.ChargingSessionEntity
 import com.example.data.repository.PreparedBackup
+import com.example.data.telemetry.DetailsHistory
+import com.example.data.telemetry.summarizeDetailsHistory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import com.example.model.BatteryTelemetry
 import com.example.model.TemperatureUnit
 import com.example.model.UserSettings
@@ -17,6 +21,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -60,6 +67,22 @@ class BatteryViewModel(application: Application) : AndroidViewModel(application)
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
+
+    internal val detailsHistory = combine(
+        repository.getSnapshotsInRange(HistoryRange.TWENTY_FOUR_HOURS.durationMs),
+        flow {
+            while (true) {
+                emit(Unit)
+                delay(60_000L)
+            }
+        }
+    ) { snapshots, _ ->
+        summarizeDetailsHistory(snapshots, System.currentTimeMillis())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), DetailsHistory())
+
+    val latestFullCharge = repository.observeLatestFullCharge()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
     val chargingSessions: StateFlow<List<ChargingSessionEntity>> = repository.getAllChargingSessions()
         .stateIn(

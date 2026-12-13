@@ -19,5 +19,7 @@ data class BatterySnapshotEntity(
     val currentNowMa: Int?,
     val currentAverageMa: Int?,
     val powerWatts: Double?,
-    val isScreenOn: Boolean
+    val isScreenOn: Boolean,
+    val fullChargeCapacityMah: Long? = null,
+    val continuesObservation: Boolean? = null
 )

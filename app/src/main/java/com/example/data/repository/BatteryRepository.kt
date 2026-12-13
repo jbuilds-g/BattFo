@@ -134,7 +134,8 @@ class BatteryRepository(private val context: Context) {
             else last.temperatureC?.roundToInt() == next.temperatureC?.roundToInt()
         return next.timestamp - last.timestamp in 0L until interval &&
             last.percentage == next.percentage && last.status == next.status &&
-            last.plugType == next.plugType && last.isScreenOn == next.isScreenOn && sameTemperature
+            last.plugType == next.plugType && last.isScreenOn == next.isScreenOn &&
+            (last.fullChargeCapacityMah != null) == (next.fullChargeCapacityMah != null) && sameTemperature
     }
 
     private suspend fun processTelemetry(raw: BatteryTelemetry, observingContinuously: Boolean, background: Boolean) = stateMutex.withLock {
@@ -161,12 +162,15 @@ class BatteryRepository(private val context: Context) {
         val intervalPassed = now - lastSnapshotTimeMs !in 0L until interval
         val stateChanged = lastSnapshot?.status != raw.status || lastSnapshot?.plugType != raw.plugType
 
-        val snapshotDue = percentChanged || stateChanged || intervalPassed || !observingContinuously
+        val screenChanged = lastSnapshot?.isScreenOn != enriched.isScreenOn
+        val fullChargeReadingAppeared = enriched.fullChargeCapacityMah != null && lastSnapshot?.fullChargeCapacityMah == null
+        val snapshotDue = percentChanged || stateChanged || screenChanged || intervalPassed ||
+            fullChargeReadingAppeared || !observingContinuously
         val chargingChanged = lastSnapshot?.isCharging != enriched.isCharging
         if (!snapshotDue && !chargingChanged) return@withLock
 
         database.withTransaction {
-            recordSnapshot(enriched)
+            recordSnapshot(enriched, observingContinuously && lastSnapshot != null)
             if (enriched.isCharging || chargingChanged || !observingContinuously) {
                 handleChargingSessionTracking(enriched, now, observingContinuously)
             }
@@ -198,7 +202,7 @@ class BatteryRepository(private val context: Context) {
             null
         }
 
-        val timeRemaining = BatteryCalculator.calculateEstimatedTimeRemaining(
+        val timeRemaining = BatteryCalculator.calculateTimeEstimate(
             telemetry = raw,
             configuredCapacityMah = settings.configuredCapacityMah,
             recentRatePerHour = ratePerHour,
@@ -207,11 +211,12 @@ class BatteryRepository(private val context: Context) {
 
         return raw.copy(
             drainRatePerHour = ratePerHour,
-            estimatedTimeRemainingSeconds = timeRemaining
+            estimatedTimeRemainingSeconds = timeRemaining?.seconds,
+            estimateSource = timeRemaining?.source
         )
     }
 
-    private suspend fun recordSnapshot(telemetry: BatteryTelemetry) {
+    private suspend fun recordSnapshot(telemetry: BatteryTelemetry, continuesObservation: Boolean) {
         val entity = BatterySnapshotEntity(
             timestamp = System.currentTimeMillis(),
             percentage = telemetry.percentage,
@@ -222,7 +227,9 @@ class BatteryRepository(private val context: Context) {
             currentNowMa = telemetry.currentNowMa,
             currentAverageMa = telemetry.currentAverageMa,
             powerWatts = telemetry.powerWatts,
-            isScreenOn = telemetry.isScreenOn
+            isScreenOn = telemetry.isScreenOn,
+            fullChargeCapacityMah = telemetry.fullChargeCapacityMah,
+            continuesObservation = continuesObservation
         )
         snapshotDao.insert(entity)
     }
@@ -285,6 +292,8 @@ class BatteryRepository(private val context: Context) {
             )
         }
     }
+
+    fun observeLatestFullCharge() = snapshotDao.observeLatestFullCharge()
 
     fun getSnapshotsInRange(durationMs: Long): Flow<List<BatterySnapshotEntity>> =
         snapshotDao.getSnapshotsInRange(durationMs)
@@ -359,6 +368,8 @@ class BatteryRepository(private val context: Context) {
                 put("currentAverageMa", snapshot.currentAverageMa ?: JSONObject.NULL)
                 put("powerWatts", snapshot.powerWatts ?: JSONObject.NULL)
                 put("isScreenOn", snapshot.isScreenOn)
+                put("fullChargeCapacityMah", snapshot.fullChargeCapacityMah ?: JSONObject.NULL)
+                put("continuesObservation", snapshot.continuesObservation ?: JSONObject.NULL)
             })
         }
 
@@ -497,7 +508,9 @@ class BatteryRepository(private val context: Context) {
                         currentNowMa = if (obj.isNull("currentNowMa")) null else obj.getInt("currentNowMa"),
                         currentAverageMa = if (obj.isNull("currentAverageMa")) null else obj.getInt("currentAverageMa"),
                         powerWatts = if (obj.isNull("powerWatts")) null else obj.getDouble("powerWatts"),
-                        isScreenOn = obj.optBoolean("isScreenOn", true)
+                        isScreenOn = obj.optBoolean("isScreenOn", true),
+                        fullChargeCapacityMah = obj.optLong("fullChargeCapacityMah").takeIf { it > 0 },
+                        continuesObservation = if (obj.isNull("continuesObservation")) null else obj.getBoolean("continuesObservation")
                     )
                 )
             }

@@ -32,6 +32,10 @@ enum class MetricReliability {
     UNAVAILABLE
 }
 
+enum class BatteryEstimateSource {
+    ANDROID, CHARGING_SESSION, CHARGING_CURRENT, SCREEN_ON_HISTORY
+}
+
 data class BatteryTelemetry(
     val percentage: Int = 0,
     val status: BatteryStatus = BatteryStatus.UNKNOWN,
@@ -51,13 +55,19 @@ data class BatteryTelemetry(
     val isScreenOn: Boolean = true,
     val drainRatePerHour: Double? = null,
     val estimatedTimeRemainingSeconds: Long? = null,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val estimateSource: BatteryEstimateSource? = null
 ) {
     val isCharging: Boolean
         get() = status == BatteryStatus.CHARGING
 
     val isPluggedIn: Boolean
         get() = plugType != PlugType.UNPLUGGED
+
+    val fullChargeCapacityMah: Long?
+        get() = if (status == BatteryStatus.FULL && percentage == 100) {
+            chargeCounterMah?.takeIf { it > 0 }
+        } else null
 
     val chargeCounterMah: Long?
         get() = chargeCounterUah?.let { it / 1000 }

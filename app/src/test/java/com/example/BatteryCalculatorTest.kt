@@ -99,7 +99,7 @@ class BatteryCalculatorTest {
         for (status in listOf(BatteryStatus.NOT_CHARGING, BatteryStatus.FULL)) {
             val telemetry = BatteryTelemetry(percentage = 80, status = status, plugType = PlugType.AC, currentNowMa = -200)
             assertFalse(telemetry.isCharging)
-            assertNull(BatteryCalculator.calculateEstimatedTimeRemaining(telemetry, 4500, 3.0, 4.0))
+            assertNull(BatteryCalculator.calculateTimeEstimate(telemetry, 4500, 3.0, 4.0))
         }
     }
 

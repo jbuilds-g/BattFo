@@ -18,6 +18,9 @@ interface BatterySnapshotDao {
     @Query("SELECT * FROM battery_snapshots ORDER BY timestamp DESC LIMIT 1")
     fun getLatestSnapshot(): Flow<BatterySnapshotEntity?>
 
+    @Query("SELECT * FROM battery_snapshots WHERE fullChargeCapacityMah > 0 AND percentage = 100 AND status = 'FULL' ORDER BY timestamp DESC, id DESC LIMIT 1")
+    fun observeLatestFullCharge(): Flow<BatterySnapshotEntity?>
+
     @Query("SELECT * FROM battery_snapshots WHERE timestamp >= CAST(strftime('%s', 'now') AS INTEGER) * 1000 - :durationMs ORDER BY timestamp ASC")
     fun getSnapshotsInRange(durationMs: Long): Flow<List<BatterySnapshotEntity>>
 
