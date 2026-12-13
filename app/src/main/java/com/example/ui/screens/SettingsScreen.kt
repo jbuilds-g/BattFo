@@ -222,10 +222,11 @@ private fun AppearanceSettings(settings: UserSettings, update: (UserSettings) ->
 @Composable
 private fun WidgetSettings(settings: UserSettings, update: (UserSettings) -> Unit) {
     SettingsGroup("Automatic updates") {
-        SettingsRow(
-            "Background monitoring",
-            "When enabled in Battery monitoring, the widget updates automatically as battery readings change."
-        )
+        ToggleRow(
+            if (settings.backgroundMonitoringEnabled) "Background monitoring enabled" else "Background monitoring disabled",
+            "When Background monitoring is enabled, the widget updates automatically as battery readings change.",
+            settings.backgroundMonitoringEnabled
+        ) { update(settings.copy(backgroundMonitoringEnabled = it)) }
     }
     SettingsGroup("Scheduled refresh") {
         Text("Use scheduled refresh to update the widget even when background monitoring is off. Android may delay scheduled updates.",

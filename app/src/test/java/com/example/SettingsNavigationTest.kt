@@ -2,6 +2,9 @@ package com.example
 
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -65,5 +68,31 @@ class SettingsNavigationTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Battery monitoring").assertIsDisplayed()
         compose.onNodeWithTag("developer_card").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun widgetAndBatteryMonitoringShareTheSameToggle() {
+        val app = ApplicationProvider.getApplicationContext<BattFoApplication>()
+        val viewModel = BatteryViewModel(app)
+        compose.setContent {
+            BattFoTheme(dynamicColor = false) {
+                BattFoApp(viewModel, requestedDestination = BattFoDestination.SETTINGS)
+            }
+        }
+
+        compose.onNodeWithText("Home screen widget").performClick()
+        compose.onNodeWithText("Off").performClick()
+        compose.onNodeWithText("Background monitoring disabled").assertIsOff().performClick()
+        compose.onNodeWithText("Background monitoring enabled").assertIsOn()
+        compose.onNodeWithText("Off").assertIsSelected()
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Battery monitoring").performClick()
+        compose.onNodeWithText("Background monitoring").assertIsOn().performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.onNodeWithText("Home screen widget").performClick()
+        compose.onNodeWithText("Background monitoring disabled").assertIsOff()
+        compose.onNodeWithText("Off").assertIsSelected()
     }
 }
