@@ -33,7 +33,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Brightness4
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
@@ -68,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -109,8 +109,7 @@ internal enum class SettingsPage(val title: String) {
     APPEARANCE("Appearance"),
     WIDGET("Home screen widget"),
     DATA("Data & storage"),
-    BACKUP("Backup & restore"),
-    ABOUT("About BattFo")
+    BACKUP("Backup & restore")
 }
 
 @Composable
@@ -138,7 +137,6 @@ internal fun SettingsScreen(
                 SettingsPage.WIDGET -> WidgetSettings(settings, update)
                 SettingsPage.DATA -> DataSettings(settings, viewModel, onNavigate)
                 SettingsPage.BACKUP -> BackupSettings(viewModel)
-                SettingsPage.ABOUT -> AboutSettings()
             }
         }
     }
@@ -167,11 +165,10 @@ private fun SettingsIndex(settings: UserSettings, onNavigate: (SettingsPage) -> 
         DestinationRow(SettingsPage.WIDGET, "Scheduled refresh · ${widgetIntervalLabel(settings.widgetRefreshInterval)}",
             Icons.Default.Widgets, onNavigate)
     }
-    SettingsGroup("Data & app") {
+    SettingsGroup("Data") {
         DestinationRow(SettingsPage.DATA, "History retention, backups and reset", Icons.Default.Settings, onNavigate)
-        SettingsDivider()
-        DestinationRow(SettingsPage.ABOUT, "Version ${BuildConfig.VERSION_NAME}, source and license", Icons.Default.Info, onNavigate)
     }
+    AboutSettings()
 }
 
 @Composable
@@ -444,7 +441,10 @@ private fun AboutSettings() {
     val context = LocalContext.current
     var license by rememberSaveable { mutableStateOf(false) }
     var githubProfile by remember { mutableStateOf<GitHubProfile?>(null) }
-    LaunchedEffect(Unit) { githubProfile = GitHubProfileRepository.loadProfile() }
+    var hasBeenVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(hasBeenVisible) {
+        if (hasBeenVisible) githubProfile = GitHubProfileRepository.loadProfile()
+    }
     fun open(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure {
             Toast.makeText(context, "No browser app found", Toast.LENGTH_SHORT).show()
@@ -452,7 +452,9 @@ private fun AboutSettings() {
     }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().onVisibilityChanged(minFractionVisible = 0.1f) {
+            if (it) hasBeenVisible = true
+        },
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {
