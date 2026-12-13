@@ -15,7 +15,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
-import android.text.format.DateFormat
 import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
@@ -33,7 +32,6 @@ import com.example.model.ThemeMode
 import com.example.model.UserSettings
 import com.example.ui.theme.battFoColors
 import com.jbuilds.battfo.R
-import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -193,19 +191,16 @@ internal object BatteryOverviewWidget {
         val detailedStatusWidth = measure(detailedStatus, 13, Typeface.DEFAULT).first
         val levelMetrics = (8..40).associateWith { measure(level, it, condensed) }
         val details = mutableListOf<Detail>()
-        fun line(value: String, description: String = value, font: Int = 13, tile: MetricTile? = null) {
-            val (w, h) = measure(value, font, Typeface.DEFAULT)
+        fun line(value: String, description: String = value, tile: MetricTile? = null) {
+            val (w, h) = measure(value, 13, Typeface.DEFAULT)
             val tw = tile?.let {
                 val labelWidth = measure(it.label, 11, mediumFace).first
                 maxOf(labelWidth, measure(it.value, 13, boldFace).first) + 2 * dp(8f)
             } ?: 0
-            details += Detail(value, description, font, w, h, tile, tw)
+            details += Detail(value, description, w, h, tile, tw)
         }
         line(status)
         if (reading != null) {
-            val time = DateFormat.getTimeFormat(context).format(Date(reading.timestamp))
-            val fullDate = DateFormat.getDateFormat(context).format(Date(reading.timestamp))
-            val sampledAt = if (android.text.format.DateUtils.isToday(reading.timestamp)) time else "$fullDate $time"
             val tempText = reading.temperatureC?.let {
                 val fahrenheit = settings.temperatureUnit == TemperatureUnit.FAHRENHEIT
                 String.format(Locale.getDefault(), "%.1f °%s", if (fahrenheit) it * 9f / 5f + 32f else it, if (fahrenheit) "F" else "C")
@@ -216,10 +211,9 @@ internal object BatteryOverviewWidget {
                 val duration = BatteryCalculator.formatEstimatedDuration(it)
                 line(if (reading.isCharging) "Full in ~$duration" else "Active use ~$duration")
             }
-            for (tile in buildDetailTiles(reading, tempText, sampledAt, colors, amoledDark)) {
+            for (tile in buildDetailTiles(reading, tempText, colors, amoledDark)) {
                 line(tile.value, tile.description, tile = tile)
             }
-            line("Updated $sampledAt", font = 11)
         }
         val minTileHeight = measure("Temperature", 11, mediumFace).second + dp(2f) +
             measure("88.8 °F", 13, boldFace).second + 2 * dp(6f)
@@ -259,7 +253,6 @@ internal object BatteryOverviewWidget {
             val rows = mutableListOf<DetailRow>()
             // A higher-priority reading outweighs every combination of lower-priority readings.
             var score = 0
-            var showsSampleTime = false
             val strip = shape == Shape.STRIP
             for ((index, detail) in details.withIndex()) {
                 val tile = detail.tile
@@ -269,7 +262,6 @@ internal object BatteryOverviewWidget {
                 val rowHalfW = (rowSpaceW - gap) / 2
                 // In a one-line widget the level, state and optional estimate are enough.
                 if (tile != null && (strip || detail.tileWidth > rowSpaceW)) continue
-                if (detail.font == 11 && (strip || showsSampleTime)) continue
                 val previousRow = rows.lastOrNull()
                 val pairInCorner = previousRow?.tiles == true && previousRow.items.size == 1 && previousRow.endReserved
                 val pairHalfW = if (pairInCorner) ((spaceW - refreshSize).coerceAtLeast(0) - gap) / 2 else rowHalfW
@@ -293,7 +285,6 @@ internal object BatteryOverviewWidget {
                         usedH += itemH + rowGap
                     }
                 }
-                if (tile != null && tile.showsSampleTime) showsSampleTime = true
                 score = score or (1 shl (details.lastIndex - index))
             }
             val statusRow = rows.firstOrNull()
@@ -499,16 +490,12 @@ internal object BatteryOverviewWidget {
                     val item = metricRow.items.single()
                     val chip = metricRow.chip
                     val metric = RemoteViews(context.packageName, if (chip) R.layout.widget_state_chip else R.layout.widget_metric)
-                    val color = when {
-                        chip -> onContainer
-                        item.font == 11 -> colors.onSurfaceVariant
-                        else -> bodyInk
-                    }
+                    val color = if (chip) onContainer else bodyInk
                     if (chip) metric.setInt(R.id.widget_chip, "setColorFilter", container.toArgb())
                     val insetX = if (chip) dp(8f) else 0
                     val insetY = if (chip) dp(2f) else 0
                     metric.setTextViewText(R.id.widget_value, item.value)
-                    metric.setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_PX, sp(item.font))
+                    metric.setTextViewTextSize(R.id.widget_value, TypedValue.COMPLEX_UNIT_PX, sp(13))
                     metric.setTextColor(R.id.widget_value, color.toArgb())
                     metric.setContentDescription(R.id.widget_value, item.description)
                     if (strip) {
@@ -533,7 +520,7 @@ internal object BatteryOverviewWidget {
     private enum class Shape { STRIP, SIDE, STACK, NARROW }
 
     private data class Detail(
-        val value: String, val description: String, val font: Int, val width: Int, val height: Int,
+        val value: String, val description: String, val width: Int, val height: Int,
         val tile: MetricTile?, val tileWidth: Int
     )
 
@@ -640,14 +627,12 @@ internal object BatteryOverviewWidget {
         val bgColor: Int? = null,
         val valueColor: Int? = null,
         val labelColor: Int? = null,
-        val pill: Boolean = false,
-        val showsSampleTime: Boolean = false
+        val pill: Boolean = false
     )
 
     private fun buildDetailTiles(
         reading: BatteryTelemetry,
         tempText: String?,
-        sampledAt: String,
         colors: androidx.compose.material3.ColorScheme,
         amoledDark: Boolean
     ): List<MetricTile> {
@@ -682,9 +667,8 @@ internal object BatteryOverviewWidget {
             val highlightPower = !amoledDark && reading.isCharging
             val power = MetricTile(
                 label = "Power",
-                value = "$watts · $sampledAt",
-                description = (if (reading.isCharging) "Charging power" else "Power draw") + " $watts at $sampledAt",
-                showsSampleTime = true,
+                value = watts,
+                description = (if (reading.isCharging) "Charging power" else "Power draw") + " $watts",
                 bgColor = if (highlightPower) colors.secondaryContainer.toArgb() else null,
                 valueColor = if (highlightPower) colors.onSecondaryContainer.toArgb() else null,
                 labelColor = if (highlightPower) colors.onSecondaryContainer.toArgb() else null,

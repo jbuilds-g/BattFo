@@ -86,6 +86,9 @@ class BatteryRepository(private val context: Context) {
         liveScreens.update { count -> if (active) count + 1 else (count - 1).coerceAtLeast(0) }
     }
 
+    val isBackgroundMonitoringActive: Boolean
+        get() = backgroundMonitoringActive.value
+
     fun setBackgroundMonitoringActive(active: Boolean) {
         backgroundMonitoringActive.value = active
     }

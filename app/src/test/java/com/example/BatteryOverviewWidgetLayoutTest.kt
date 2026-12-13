@@ -97,9 +97,9 @@ class BatteryOverviewWidgetLayoutTest {
                 assertTrue("Missing 100% at ${w}x$h, scale $scale", "100%" in labels)
                 if (scale == 1f && w == 400) {
                     if (h < 80) {
-                        assertFalse("Unexpected telemetry in one-line widget: $labels", labels.any { it.contains(" W · ") })
+                        assertFalse("Unexpected telemetry in one-line widget: $labels", labels.any { it.endsWith(" W") })
                     } else {
-                        assertTrue("Missing power card at ${w}x$h: $labels", "Power" in labels && labels.any { it.startsWith("8.3 W · ") })
+                        assertTrue("Missing power card at ${w}x$h: $labels", "Power" in labels && labels.any { it == "8.3 W" })
                     }
                     assertTrue("Missing estimate at ${w}x$h", labels.any { it.startsWith("Full in ") })
                     if (h >= 180) assertTrue("Missing Fahrenheit temp at ${w}x$h", labels.any { it.endsWith("°F") })
@@ -117,7 +117,7 @@ class BatteryOverviewWidgetLayoutTest {
                 ),
                 settings = UserSettings(temperatureUnit = TemperatureUnit.FAHRENHEIT)
             )
-            assertFalse(sparse.any { it.contains("°") || it.startsWith("Full in") || it.contains(" W · ") })
+            assertFalse(sparse.any { it.contains("°") || it.startsWith("Full in") || it.endsWith(" W") })
 
             // Null reading at minimum size
             val missing = renderAndVerifyBounds(
@@ -165,14 +165,14 @@ class BatteryOverviewWidgetLayoutTest {
         assertTrue(labels.any { it.startsWith("Charging") })
         assertTrue(labels.any { it.startsWith("Full in ") })
         assertTrue(labels.any { it.endsWith("°F") })
-        assertTrue(labels.any { it.contains(" W · ") })
+        assertTrue(labels.any { it.endsWith(" W") })
         assertTrue(labels.any { it.endsWith(" mA") })
         assertTrue(labels.any { it.endsWith(" V") })
         assertTrue(labels.any { it.endsWith(" mAh") })
         assertTrue("Missing health card: $labels", "Health" in labels && "Good" in labels)
         assertTrue("Missing cycles card: $labels", "Cycles" in labels && "142" in labels)
         assertTrue("Missing thermal card: $labels", "Thermal" in labels && "Nominal" in labels)
-        assertTrue(labels.any { it.startsWith("8.3 W · ") && it.substringAfter(" · ").isNotBlank() })
+        assertTrue(labels.any { it == "8.3 W" })
     }
 
     @Test
@@ -185,13 +185,15 @@ class BatteryOverviewWidgetLayoutTest {
         fun labelsAt(height: Float) = renderAndVerifyBounds(app, SizeF(380f, height), reading, settings)
         val short = labelsAt(195f)
         val tall = labelsAt(300f)
-        assertEquals(titles.take(2), short.filter { it in titles })
+        val compactCards = short.filter { it in titles }
+        assertTrue("Expected temperature and power: $short", compactCards.size >= 2)
+        assertEquals(titles.take(compactCards.size), compactCards)
         val expandedCards = tall.filter { it in titles }
-        assertTrue("Expected additional cards after resizing: $tall", expandedCards.size > 2)
+        assertTrue("Expected additional cards after resizing: $tall", expandedCards.size > compactCards.size)
         assertEquals("Changed card priority after resizing: $tall", titles.take(expandedCards.size), expandedCards)
         for (labels in listOf(short, tall)) {
-            assertTrue(labels.any { it.startsWith("3.1 W · ") })
-            assertFalse(labels.any { it.startsWith("Updated ") })
+            assertTrue(labels.any { it == "3.1 W" })
+            assertFalse(labels.any { it.startsWith("Updated ") || it.contains(" W · ") })
             assertFalse(labels.any { it == it.uppercase() && it.any(Char::isLetter) && it.none(Char::isDigit) })
         }
     }
@@ -204,7 +206,7 @@ class BatteryOverviewWidgetLayoutTest {
             val context = app.createConfigurationContext(config)
             fun priority(height: Float): List<Boolean> {
                 val labels = renderAndVerifyBounds(context, SizeF(260f, height), fullChargingReading, UserSettings())
-                return listOf(labels.any { it.startsWith("Charging") }, labels.any { it.contains(" W · ") },
+                return listOf(labels.any { it.startsWith("Charging") }, labels.any { it.endsWith(" W") },
                     labels.any { it.startsWith("Full in ") }, labels.any { it.endsWith("°C") })
             }
             val small = priority(178f)
@@ -400,7 +402,7 @@ class BatteryOverviewWidgetLayoutTest {
         }
         for (label in labels) {
             val text = label.text.toString()
-            val measurement = text.contains(" W · ") || text.endsWith(" V") || text.endsWith(" mA") ||
+            val measurement = text.endsWith(" W") || text.endsWith(" V") || text.endsWith(" mA") ||
                 text.endsWith(" mAh") || text.endsWith("°C") || text.endsWith("°F")
             if (measurement) assertEquals("Bare reading $text at $size",
                 com.jbuilds.battfo.R.id.widget_tile_content, (label.parent as View).id)

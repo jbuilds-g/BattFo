@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 viewModel.settings.map { it.backgroundMonitoringEnabled }.distinctUntilChanged().collect { enabled ->
-                    if (enabled) {
+                    if (enabled && !viewModel.repository.isBackgroundMonitoringActive) {
                         val intent = Intent(this@MainActivity, BatteryMonitoringService::class.java)
                         ContextCompat.startForegroundService(this@MainActivity, intent)
                     }

@@ -33,6 +33,16 @@ class MonitoringLifecycleTest {
                 awaitMonitoring(app, true)
                 preferences.updateSettings(original.copy(backgroundMonitoringEnabled = false))
                 awaitMonitoring(app, false)
+                preferences.updateSettings(original.copy(backgroundMonitoringEnabled = true))
+                awaitMonitoring(app, true)
+                app.startService(Intent(app, BatteryMonitoringService::class.java)
+                    .setAction(BatteryMonitoringService.ACTION_STOP))
+                awaitMonitoring(app, false)
+                assertEquals(false, preferences.settings.value.backgroundMonitoringEnabled)
+                activity.moveToState(Lifecycle.State.CREATED)
+                activity.moveToState(Lifecycle.State.RESUMED)
+                assertEquals(false, preferences.settings.value.backgroundMonitoringEnabled)
+                awaitMonitoring(app, false)
             } finally {
                 preferences.updateSettings(original)
             }
