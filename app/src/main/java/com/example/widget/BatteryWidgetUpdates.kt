@@ -2,23 +2,27 @@ package com.example.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.os.SystemClock
 import android.util.Log
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import com.example.BattFoApplication
 import com.example.model.BatteryTelemetry
 import com.example.model.UserSettings
+import com.example.model.WidgetRefreshInterval
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import com.example.model.WidgetRefreshInterval
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 
 /** Only observes the existing pipeline while at least one widget is installed. */
 class BatteryWidgetUpdates(private val app: BattFoApplication) {
@@ -28,7 +32,8 @@ class BatteryWidgetUpdates(private val app: BattFoApplication) {
 
     private val cache = WidgetSampleCache(app)
     private var previous: BatteryTelemetry? = null
-    private val powerChanges = WidgetPowerChanges()
+    private var renderedSettings: UserSettings? = null
+    private var lastPublishedAt = 0L
 
     private suspend fun readSample(): BatteryTelemetry? = try {
         withTimeoutOrNull(3_000L) { app.batteryRepository.readWidgetSample() }
@@ -45,7 +50,8 @@ class BatteryWidgetUpdates(private val app: BattFoApplication) {
         BatteryOverviewWidget.publish(app, ids, reading, settings)
         if (sample != null && sample != previous) cache.save(sample)
         previous = reading
-        powerChanges.reset()
+        renderedSettings = settings
+        lastPublishedAt = SystemClock.elapsedRealtime()
     }
 
     internal suspend fun refreshNow(ids: IntArray) = publishLock.withLock {
@@ -86,22 +92,16 @@ class BatteryWidgetUpdates(private val app: BattFoApplication) {
                     WidgetRefreshWorker.schedule(app, it)
                 }
             }
-            var previousSettings: UserSettings? = null
-            combine(repository.currentTelemetry, repository.preferences.settings, ::Pair).collect { (reading, settings) ->
-                val themeOrUnitChanged = previousSettings?.let {
-                    it.themeMode != settings.themeMode || it.amoledMode != settings.amoledMode ||
-                        it.useDynamicColor != settings.useDynamicColor || it.temperatureUnit != settings.temperatureUnit ||
-                        it.enhancedRuntimeEstimation != settings.enhancedRuntimeEstimation
-                } == true
-                previousSettings = settings
+            combine(repository.currentTelemetry, repository.preferences.settings, ::Pair).collectLatest { (reading, settings) ->
                 try {
+                    val waitMillis = publishLock.withLock { refreshDelayMillis(reading, settings) }
+                        ?: return@collectLatest
+                    if (waitMillis > 0L) delay(waitMillis)
+
                     publishLock.withLock {
-                        if (!themeOrUnitChanged) {
-                            if (reading == null || (previous?.timestamp ?: Long.MIN_VALUE) > reading.timestamp) return@withLock
-                            if (!needsWidgetRefresh(previous, reading) && !powerChanges.isSustained(previous, reading)) return@withLock
-                        }
+                        if (refreshDelayMillis(reading, settings) != 0L) return@withLock
                         val ids = AppWidgetManager.getInstance(app).getAppWidgetIds(provider)
-                        val sample = if (themeOrUnitChanged) readSample() else reading
+                        val sample = if (styleChanged(settings)) readSample() else reading
                         publish(ids, sample, settings)
                     }
                 } catch (e: CancellationException) {
@@ -113,6 +113,18 @@ class BatteryWidgetUpdates(private val app: BattFoApplication) {
         }
     }
 
+    private fun styleChanged(settings: UserSettings): Boolean = renderedSettings?.let {
+        it.themeMode != settings.themeMode || it.amoledMode != settings.amoledMode ||
+            it.useDynamicColor != settings.useDynamicColor || it.temperatureUnit != settings.temperatureUnit ||
+            it.enhancedRuntimeEstimation != settings.enhancedRuntimeEstimation
+    } == true
+
+    private fun refreshDelayMillis(reading: BatteryTelemetry?, settings: UserSettings): Long? {
+        if (styleChanged(settings)) return 0L
+        if (reading == null || (previous?.timestamp ?: Long.MIN_VALUE) > reading.timestamp) return null
+        return widgetRefreshDelayMillis(previous, reading, SystemClock.elapsedRealtime() - lastPublishedAt)
+    }
+
     fun stop() {
         job?.cancel()
         job = null
@@ -120,39 +132,34 @@ class BatteryWidgetUpdates(private val app: BattFoApplication) {
     }
 }
 
-internal fun needsWidgetRefresh(previous: BatteryTelemetry?, next: BatteryTelemetry): Boolean {
+/**
+ * Level and charge state changes are immediate. Other sensor changes share a one-minute
+ * interval so a stream of small fluctuations does not keep rendering the launcher widget.
+ */
+internal fun widgetRefreshDelayMillis(
+    previous: BatteryTelemetry?,
+    next: BatteryTelemetry,
+    millisSincePublish: Long
+): Long? {
     if (previous == null || next.percentage != previous.percentage ||
-        next.status != previous.status || next.plugType != previous.plugType) return true
-    val age = next.timestamp - previous.timestamp
-    if (age !in 0L until 30 * 60_000L) return true
-    return age >= 5 * 60_000L && (next.temperatureC != previous.temperatureC ||
-        next.estimatedTimeRemainingSeconds?.div(60) != previous.estimatedTimeRemainingSeconds?.div(60))
+        next.status != previous.status || next.plugType != previous.plugType ||
+        next.health != previous.health || next.thermalStatus != previous.thermalStatus
+    ) return 0L
+
+    val changed = changedBy(previous.temperatureC, next.temperatureC, 0.3) ||
+        changedBy(previous.powerWatts, next.powerWatts, 0.2) ||
+        changedBy(previous.voltageMv, next.voltageMv, 10.0) ||
+        changedBy(
+            previous.currentNowMa ?: previous.currentAverageMa,
+            next.currentNowMa ?: next.currentAverageMa,
+            25.0
+        ) ||
+        changedBy(previous.chargeCounterMah, next.chargeCounterMah, 5.0) ||
+        next.cycleCount != previous.cycleCount ||
+        next.estimatedTimeRemainingSeconds?.div(60) != previous.estimatedTimeRemainingSeconds?.div(60)
+    return if (changed) (60_000L - millisSincePublish).coerceAtLeast(0L) else null
 }
 
-/** Compare against the displayed value using samples the monitor already collected. */
-internal class WidgetPowerChanges {
-    private var direction = 0
-    private var since = 0L
-
-    fun reset() { direction = 0 }
-
-    fun isSustained(previous: BatteryTelemetry?, next: BatteryTelemetry): Boolean {
-        val watts = next.powerWatts
-        val baseline = previous?.powerWatts
-        if (previous == null || watts == null || baseline == null) {
-            reset()
-            return previous != null && watts != baseline && next.timestamp - previous.timestamp >= 60_000L
-        }
-        val delta = watts - baseline
-        val change = when {
-            delta >= 1.0 -> 1
-            delta <= -1.0 -> -1
-            else -> 0
-        }
-        if (change != direction) {
-            direction = change
-            since = next.timestamp
-        }
-        return change != 0 && next.timestamp - since >= 15_000L && next.timestamp - previous.timestamp >= 60_000L
-    }
-}
+private fun changedBy(previous: Number?, next: Number?, threshold: Double): Boolean =
+    if (previous == null || next == null) previous != next
+    else abs(next.toDouble() - previous.toDouble()) >= threshold

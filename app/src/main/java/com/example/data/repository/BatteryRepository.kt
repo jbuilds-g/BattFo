@@ -118,7 +118,18 @@ class BatteryRepository(private val context: Context) {
                 val last = previous
                 if (background && last != null && settings == previousSettings &&
                     redundantBackgroundReading(last, telemetry, settings)
-                ) return@collect
+                ) {
+                    // The widget can use fresh sensor values even when history and alerts need no update.
+                    val enriched = _currentTelemetry.value
+                    _currentTelemetry.value = if (telemetry.isCharging) {
+                        estimate(telemetry, settings, enriched?.drainRatePerHour)
+                    } else telemetry.copy(
+                        drainRatePerHour = enriched?.drainRatePerHour,
+                        estimatedTimeRemainingSeconds = enriched?.estimatedTimeRemainingSeconds,
+                        estimateSource = enriched?.estimateSource
+                    )
+                    return@collect
+                }
                 processTelemetry(telemetry, observingContinuously, background)
                 previous = telemetry
                 previousSettings = settings
