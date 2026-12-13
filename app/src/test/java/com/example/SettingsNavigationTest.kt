@@ -2,6 +2,8 @@ package com.example
 
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
@@ -13,11 +15,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.example.model.WidgetRefreshInterval
 import com.example.ui.BattFoApp
 import com.example.ui.BattFoDestination
 import com.example.ui.theme.BattFoTheme
 import com.example.ui.viewmodel.BatteryViewModel
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,10 +85,12 @@ class SettingsNavigationTest {
         }
 
         compose.onNodeWithText("Home screen widget").performClick()
-        compose.onNodeWithText("Off").performClick()
+        compose.onNodeWithText("Every 30 minutes").assertIsEnabled().performClick()
         compose.onNodeWithText("Background monitoring disabled").assertIsOff().performClick()
         compose.onNodeWithText("Background monitoring enabled").assertIsOn()
-        compose.onNodeWithText("Off").assertIsSelected()
+        compose.onNodeWithText("Every 30 minutes").assertIsSelected().assertIsNotEnabled()
+        compose.onNodeWithText("Every hour").assertIsNotEnabled()
+        assertEquals(WidgetRefreshInterval.OFF, viewModel.settings.value.effectiveWidgetRefreshInterval)
 
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Battery monitoring").performClick()
@@ -93,6 +99,7 @@ class SettingsNavigationTest {
 
         compose.onNodeWithText("Home screen widget").performClick()
         compose.onNodeWithText("Background monitoring disabled").assertIsOff()
-        compose.onNodeWithText("Off").assertIsSelected()
+        compose.onNodeWithText("Every 30 minutes").assertIsSelected().assertIsEnabled()
+        assertEquals(WidgetRefreshInterval.THIRTY_MINUTES, viewModel.settings.value.effectiveWidgetRefreshInterval)
     }
 }

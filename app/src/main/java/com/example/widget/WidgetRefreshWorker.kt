@@ -17,7 +17,8 @@ class WidgetRefreshWorker(context: Context, parameters: WorkerParameters) : Coro
     override suspend fun doWork(): Result {
         val app = applicationContext as BattFoApplication
         val ids = AppWidgetManager.getInstance(app).getAppWidgetIds(ComponentName(app, BatteryWidgetReceiver::class.java))
-        if (ids.isEmpty() || app.batteryRepository.preferences.settings.value.widgetRefreshInterval == WidgetRefreshInterval.OFF) {
+        val settings = app.batteryRepository.preferences.settings.value
+        if (ids.isEmpty() || settings.effectiveWidgetRefreshInterval == WidgetRefreshInterval.OFF) {
             return Result.success()
         }
         return try {

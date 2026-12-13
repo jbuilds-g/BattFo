@@ -65,6 +65,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onVisibilityChanged
@@ -162,7 +163,9 @@ private fun SettingsIndex(settings: UserSettings, onNavigate: (SettingsPage) -> 
     SettingsGroup("Personalization") {
         DestinationRow(SettingsPage.APPEARANCE, themeLabel(settings.themeMode), Icons.Default.Brightness4, onNavigate)
         SettingsDivider()
-        DestinationRow(SettingsPage.WIDGET, "Scheduled refresh · ${widgetIntervalLabel(settings.widgetRefreshInterval)}",
+        DestinationRow(SettingsPage.WIDGET,
+            if (settings.backgroundMonitoringEnabled) "Automatic updates on"
+            else "Scheduled refresh · ${widgetIntervalLabel(settings.widgetRefreshInterval)}",
             Icons.Default.Widgets, onNavigate)
     }
     SettingsGroup("Data") {
@@ -229,12 +232,18 @@ private fun WidgetSettings(settings: UserSettings, update: (UserSettings) -> Uni
         ) { update(settings.copy(backgroundMonitoringEnabled = it)) }
     }
     SettingsGroup("Scheduled refresh") {
-        Text("Use scheduled refresh to update the widget even when background monitoring is off. Android may delay scheduled updates.",
-            Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val scheduledRefreshAvailable = !settings.backgroundMonitoringEnabled
+        Text(
+            if (scheduledRefreshAvailable) "Android may delay scheduled widget updates."
+            else "Paused while background monitoring is on.",
+            Modifier.padding(16.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Column(Modifier.selectableGroup()) {
             WidgetRefreshInterval.entries.forEach { interval ->
-                ChoiceRow(widgetIntervalLabel(interval), settings.widgetRefreshInterval == interval) {
+                ChoiceRow(widgetIntervalLabel(interval), settings.widgetRefreshInterval == interval,
+                    enabled = scheduledRefreshAvailable) {
                     update(settings.copy(widgetRefreshInterval = interval))
                 }
             }
@@ -661,9 +670,13 @@ private fun ToggleRow(label: String, description: String?, checked: Boolean, onC
 }
 
 @Composable
-private fun ChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit) {
-    SettingsRow(label, modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onSelect),
-        trailing = { RadioButton(selected, onClick = null) })
+private fun ChoiceRow(label: String, selected: Boolean, enabled: Boolean = true, onSelect: () -> Unit) {
+    SettingsRow(
+        label,
+        modifier = Modifier.selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
+        labelColor = if (enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+        trailing = { RadioButton(selected, onClick = null, enabled = enabled) }
+    )
 }
 
 @Composable
@@ -672,10 +685,11 @@ private fun SettingsRow(
     description: String? = null,
     icon: ImageVector? = null,
     modifier: Modifier = Modifier,
+    labelColor: Color = Color.Unspecified,
     trailing: (@Composable () -> Unit)? = null
 ) {
     ListItem(
-        headlineContent = { Text(label) },
+        headlineContent = { Text(label, color = labelColor) },
         supportingContent = description?.let { { Text(it) } },
         leadingContent = icon?.let { { Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.primary) } },
         trailingContent = trailing,

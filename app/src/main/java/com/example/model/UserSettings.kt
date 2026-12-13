@@ -38,4 +38,7 @@ data class UserSettings(
     val unusualDrainAlertEnabled: Boolean = false,
     val backgroundMonitoringEnabled: Boolean = false,
     val widgetRefreshInterval: WidgetRefreshInterval = WidgetRefreshInterval.HOURLY
-)
+) {
+    val effectiveWidgetRefreshInterval: WidgetRefreshInterval
+        get() = if (backgroundMonitoringEnabled) WidgetRefreshInterval.OFF else widgetRefreshInterval
+}

@@ -82,7 +82,7 @@ class BatteryWidgetUpdates(private val app: BattFoApplication) {
         job = scope.launch {
             val repository = app.batteryRepository
             launch(Dispatchers.Main.immediate) {
-                repository.preferences.settings.map { it.widgetRefreshInterval }.distinctUntilChanged().collect {
+                repository.preferences.settings.map { it.effectiveWidgetRefreshInterval }.distinctUntilChanged().collect {
                     WidgetRefreshWorker.schedule(app, it)
                 }
             }
