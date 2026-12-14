@@ -18,12 +18,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,6 +63,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -70,6 +82,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.screens.ChargingScreen
@@ -122,7 +138,7 @@ private fun RowScope.ExpressivePillNavItem(
     )
 
     Box(
-        modifier = (if (selected || !showLabel) Modifier.weight(1f) else Modifier.width(56.dp))
+        modifier = (if (selected || !showLabel) Modifier.weight(1f) else Modifier.width(48.dp))
             .height(52.dp)
             .graphicsLayer {
                 scaleX = scale.value
@@ -132,12 +148,14 @@ private fun RowScope.ExpressivePillNavItem(
                 val radius = size.minDimension / 2f
                 drawRoundRect(containerColor.value, cornerRadius = CornerRadius(radius))
             }
+            .semantics { this.selected = selected }
             .clickable(
+                role = Role.Tab,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = if (selected && showLabel) 16.dp else 12.dp),
+            .padding(horizontal = if (selected && showLabel) 16.dp else 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -213,9 +231,25 @@ fun BattFoApp(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val useRail = !inSettingsPage && maxWidth >= 840.dp && maxHeight >= 480.dp
+        val railWidth = 96.dp
+        val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        if (useRail) {
+            NavigationRail(modifier = Modifier.width(railWidth)) {
+                BattFoDestination.entries.forEach { destination ->
+                    NavigationRailItem(
+                        selected = currentDestination == destination,
+                        onClick = { currentDestination = destination },
+                        icon = { Icon(destination.unselectedIcon, contentDescription = null) },
+                        label = { Text(destination.title, maxLines = 1) }
+                    )
+                }
+            }
+        }
 
         Scaffold(
+            modifier = Modifier.padding(start = if (useRail) railWidth else 0.dp),
             topBar = {
                 CenterAlignedTopAppBar(
                     navigationIcon = {
@@ -250,30 +284,30 @@ fun BattFoApp(
                 )
             },
             bottomBar = {
-                if (inSettingsPage) {
-                    Spacer(Modifier.navigationBarsPadding())
-                } else Box(
+                if (!inSettingsPage && !useRail && !keyboardVisible) Box(
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     BoxWithConstraints(Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
                         val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold)
                         val measurer = rememberTextMeasurer()
-                        val widestLabel = remember(measurer, labelStyle) {
-                            BattFoDestination.entries.maxOf { measurer.measure(it.title, labelStyle).size.width }
+                        val labelWidth = with(LocalDensity.current) {
+                            measurer.measure(currentDestination.title, labelStyle).size.width.toDp()
                         }
-                        val labelWidth = with(LocalDensity.current) { widestLabel.toDp() }
-                        // Reserve room for the other four tabs, icon, label gap and padding.
-                        val showNavLabels = maxWidth >= 56.dp * (BattFoDestination.entries.size - 1) + 70.dp + labelWidth
+                        val gapCount = BattFoDestination.entries.size - 1
+                        val gap = ((maxWidth - 8.dp - 48.dp * BattFoDestination.entries.size) / gapCount)
+                            .coerceIn(0.dp, 8.dp)
+                        val showNavLabels = maxWidth >= (48.dp + gap) * gapCount + 70.dp + labelWidth
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(64.dp)
                                 .testTag("floating_navigation_bar"),
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
                             tonalElevation = 3.dp,
                             shadowElevation = 10.dp
                         ) {
@@ -281,6 +315,7 @@ fun BattFoApp(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 4.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(gap),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 BattFoDestination.entries.forEach { destination ->
@@ -297,10 +332,19 @@ fun BattFoApp(
                 }
             }
         ) { innerPadding ->
+            val direction = LocalLayoutDirection.current
+            val viewportPadding = PaddingValues(
+                start = innerPadding.calculateStartPadding(direction),
+                top = innerPadding.calculateTopPadding(),
+                end = innerPadding.calculateEndPadding(direction)
+            )
+            val bottomPadding = if (keyboardVisible) 0.dp else innerPadding.calculateBottomPadding()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(viewportPadding)
+                    .consumeWindowInsets(viewportPadding)
+                    .imePadding()
             ) {
                 Box(
                     modifier = Modifier
@@ -309,11 +353,11 @@ fun BattFoApp(
                         .align(Alignment.TopCenter)
                 ) {
                     when (currentDestination) {
-                        BattFoDestination.DASHBOARD -> DashboardScreen(viewModel = viewModel)
-                        BattFoDestination.DETAILS -> DetailsScreen(viewModel = viewModel)
-                        BattFoDestination.CHARGING -> ChargingScreen(viewModel = viewModel)
-                        BattFoDestination.HISTORY -> HistoryScreen(viewModel = viewModel)
-                        BattFoDestination.SETTINGS -> SettingsScreen(viewModel, settingsPage) { settingsPage = it }
+                        BattFoDestination.DASHBOARD -> DashboardScreen(viewModel = viewModel, bottomPadding = bottomPadding)
+                        BattFoDestination.DETAILS -> DetailsScreen(viewModel = viewModel, bottomPadding = bottomPadding)
+                        BattFoDestination.CHARGING -> ChargingScreen(viewModel = viewModel, bottomPadding = bottomPadding)
+                        BattFoDestination.HISTORY -> HistoryScreen(viewModel = viewModel, bottomPadding = bottomPadding)
+                        BattFoDestination.SETTINGS -> SettingsScreen(viewModel, settingsPage, bottomPadding) { settingsPage = it }
                     }
                 }
             }

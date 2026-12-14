@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.telemetry.BatteryCalculator
@@ -140,7 +141,8 @@ private fun DetailsSection(
 @Composable
 fun DetailsScreen(
     viewModel: BatteryViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bottomPadding: Dp = 0.dp
 ) {
     val telemetry = viewModel.currentTelemetry.collectAsStateWithLifecycle().value
     if (telemetry == null) {
@@ -172,7 +174,7 @@ fun DetailsScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomPadding + 12.dp)
             .testTag("details_screen"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {

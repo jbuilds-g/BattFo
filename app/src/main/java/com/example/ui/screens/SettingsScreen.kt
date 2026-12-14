@@ -33,6 +33,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Brightness4
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
@@ -52,6 +55,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,6 +83,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.app.NotificationManagerCompat
@@ -110,13 +115,15 @@ internal enum class SettingsPage(val title: String) {
     APPEARANCE("Appearance"),
     WIDGET("Home screen widget"),
     DATA("Data & storage"),
-    BACKUP("Backup & restore")
+    BACKUP("Backup & restore"),
+    ABOUT("About BattFo")
 }
 
 @Composable
 internal fun SettingsScreen(
     viewModel: BatteryViewModel,
     page: SettingsPage,
+    bottomPadding: Dp = 0.dp,
     onNavigate: (SettingsPage) -> Unit
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -127,7 +134,7 @@ internal fun SettingsScreen(
                 .fillMaxSize()
                 .testTag("settings_screen")
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = bottomPadding + 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             when (page) {
@@ -138,6 +145,7 @@ internal fun SettingsScreen(
                 SettingsPage.WIDGET -> WidgetSettings(settings, update)
                 SettingsPage.DATA -> DataSettings(settings, viewModel, onNavigate)
                 SettingsPage.BACKUP -> BackupSettings(viewModel)
+                SettingsPage.ABOUT -> AboutSettings()
             }
         }
     }
@@ -171,7 +179,9 @@ private fun SettingsIndex(settings: UserSettings, onNavigate: (SettingsPage) -> 
     SettingsGroup("Data") {
         DestinationRow(SettingsPage.DATA, "History retention, backups and reset", Icons.Default.Settings, onNavigate)
     }
-    AboutSettings()
+    SettingsGroup("App") {
+        DestinationRow(SettingsPage.ABOUT, "Version, source and licenses", Icons.Default.Info, onNavigate)
+    }
 }
 
 @Composable
@@ -641,7 +651,10 @@ private fun SettingsGroup(title: String? = null, content: @Composable () -> Unit
 }
 
 @Composable
-private fun SettingsDivider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+private fun SettingsDivider() = HorizontalDivider(
+    thickness = 2.dp,
+    color = MaterialTheme.colorScheme.background
+)
 
 @Composable
 private fun DestinationRow(
@@ -666,7 +679,15 @@ private fun ActionRow(
 @Composable
 private fun ToggleRow(label: String, description: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     SettingsRow(label, description, modifier = Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange),
-        trailing = { Switch(checked, onCheckedChange = null) })
+        trailing = {
+            Switch(checked, onCheckedChange = null, thumbContent = {
+                Icon(
+                    if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                )
+            })
+        })
 }
 
 @Composable
