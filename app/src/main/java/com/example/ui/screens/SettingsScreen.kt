@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
@@ -134,8 +137,8 @@ internal fun SettingsScreen(
                 .fillMaxSize()
                 .testTag("settings_screen")
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = bottomPadding + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = bottomPadding + 16.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             when (page) {
                 SettingsPage.ROOT -> SettingsIndex(settings, onNavigate)
@@ -157,30 +160,65 @@ private fun SettingsIndex(settings: UserSettings, onNavigate: (SettingsPage) -> 
         settings.lowBatteryAlertEnabled, settings.fullChargeAlertEnabled, settings.highTempAlertEnabled,
         settings.slowChargingAlertEnabled, settings.unusualDrainAlertEnabled
     ).count { it }
-    SettingsGroup("Battery") {
-        DestinationRow(SettingsPage.MONITORING,
+    SettingsLinks("Battery",
+        SettingsLink(SettingsPage.MONITORING,
             if (settings.backgroundMonitoringEnabled) "Background monitoring on" else "Background monitoring off",
-            Icons.Default.Thermostat, onNavigate)
-        SettingsDivider()
-        DestinationRow(SettingsPage.ALERTS, when (alertCount) {
+            Icons.Default.Thermostat),
+        SettingsLink(SettingsPage.ALERTS, when (alertCount) {
             0 -> "No alerts selected"
             1 -> "1 alert selected"
             else -> "$alertCount alerts selected"
-        }, Icons.Default.Notifications, onNavigate)
-    }
-    SettingsGroup("Personalization") {
-        DestinationRow(SettingsPage.APPEARANCE, themeLabel(settings.themeMode), Icons.Default.Brightness4, onNavigate)
-        SettingsDivider()
-        DestinationRow(SettingsPage.WIDGET,
+        }, Icons.Default.Notifications),
+        onNavigate = onNavigate
+    )
+    SettingsLinks("Personalization",
+        SettingsLink(SettingsPage.APPEARANCE, themeLabel(settings.themeMode), Icons.Default.Brightness4),
+        SettingsLink(SettingsPage.WIDGET,
             if (settings.backgroundMonitoringEnabled) "Automatic updates on"
             else "Scheduled refresh · ${widgetIntervalLabel(settings.widgetRefreshInterval)}",
-            Icons.Default.Widgets, onNavigate)
-    }
-    SettingsGroup("Data") {
-        DestinationRow(SettingsPage.DATA, "History retention, backups and reset", Icons.Default.Settings, onNavigate)
-    }
-    SettingsGroup("App") {
-        DestinationRow(SettingsPage.ABOUT, "Version, source and licenses", Icons.Default.Info, onNavigate)
+            Icons.Default.Widgets),
+        onNavigate = onNavigate
+    )
+    SettingsLinks("Data",
+        SettingsLink(SettingsPage.DATA, "History retention, backups and reset", Icons.Default.Settings),
+        onNavigate = onNavigate
+    )
+    SettingsLinks("App",
+        SettingsLink(SettingsPage.ABOUT, "Version, source and licenses", Icons.Default.Info),
+        onNavigate = onNavigate
+    )
+}
+
+private data class SettingsLink(val page: SettingsPage, val summary: String, val icon: ImageVector)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SettingsLinks(
+    title: String,
+    vararg links: SettingsLink,
+    onNavigate: (SettingsPage) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            modifier = Modifier.padding(start = 8.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            links.forEachIndexed { index, link ->
+                SegmentedListItem(
+                    onClick = { onNavigate(link.page) },
+                    shapes = ListItemDefaults.segmentedShapes(index, links.size),
+                    modifier = Modifier.fillMaxWidth(),
+                    leadingContent = { Icon(link.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    supportingContent = { Text(link.summary) },
+                    trailingContent = { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null) }
+                ) {
+                    Text(link.page.title, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
     }
 }
 
@@ -604,7 +642,7 @@ private fun AboutSettings() {
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("MIT License", maxLines = 1)
+                    Text("Licenses")
                 }
 
                 OutlinedButton(
@@ -626,8 +664,19 @@ private fun AboutSettings() {
     if (license) {
         AlertDialog(
             onDismissRequest = { license = false },
-            title = { Text("MIT License") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(licenseText) } },
+            title = { Text("Licenses") },
+            text = {
+                val fontLicense = remember(context) {
+                    context.resources.openRawResource(R.raw.google_sans_flex_license).bufferedReader().use { it.readText() }
+                }
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text(licenseText, style = MaterialTheme.typography.bodySmall)
+                    Text(fontLicense, style = MaterialTheme.typography.bodySmall)
+                }
+            },
             confirmButton = { TextButton(onClick = { license = false }) { Text("Done") } }
         )
     }
@@ -637,7 +686,7 @@ private fun AboutSettings() {
 private fun SettingsGroup(title: String? = null, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title != null) {
-            Text(title, Modifier.padding(horizontal = 4.dp).semantics { heading() }, color = MaterialTheme.colorScheme.primary,
+            Text(title, Modifier.padding(start = 8.dp).semantics { heading() }, color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.titleSmall)
         }
         Surface(
