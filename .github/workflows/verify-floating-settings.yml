@@ -1,0 +1,139 @@
+name: Verify floating settings layout
+on:
+  push:
+    branches: [verify/floating-settings]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Get the signed Android build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 49383508938 --name BattFo-x86_64-development --dir battfo
+      - name: Prepare visual checks
+        run: |
+          sudo chmod a+rw /dev/kvm
+          cat > smoke.py <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+          import time
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          app = sys.argv[1]
+          package = f"com.jbuilds.{app}"
+          adb = os.environ["AUDIT_ADB"]
+
+          def run(*args, timeout=30):
+              return subprocess.check_output([adb, *args], timeout=timeout)
+
+          def shell(*args):
+              return run("shell", *args).decode().strip()
+
+          def ui():
+              for _ in range(4):
+                  try:
+                      shell("uiautomator", "dump", "/sdcard/design.xml")
+                      return ET.fromstring(shell("cat", "/sdcard/design.xml"))
+                  except (subprocess.CalledProcessError, ET.ParseError):
+                      time.sleep(1)
+              raise RuntimeError("Could not read Android UI")
+
+          def bounds(node):
+              return tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+
+          def find(label, predicate=lambda xy: True):
+              return next((xy for n in ui().iter("node")
+                  if label in (n.get("text"), n.get("content-desc")) and (xy := bounds(n)) and predicate(xy)), None)
+
+          def touch(xy):
+              x0, y0, x1, y1 = xy
+              shell("input", "tap", str((x0+x1)//2), str((y0+y1)//2))
+              time.sleep(.55)
+
+          def tap(label, scroll=False):
+              for _ in range(5 if scroll else 1):
+                  if xy := find(label):
+                      touch(xy)
+                      return xy
+                  shell("input", "swipe", "100", "575", "100", "340", "320")
+                  time.sleep(.55)
+              raise RuntimeError(f"Missing {label}")
+
+          def capture(label):
+              Path(f"{app}-{label}.png").write_bytes(run("exec-out", "screencap", "-p"))
+
+          def back():
+              shell("input", "keyevent", "4")
+              time.sleep(.6)
+
+          shell("wm", "size", "360x720")
+          shell("wm", "density", "160")
+          shell("settings", "put", "system", "font_scale", "1.25")
+          for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+              shell("settings", "put", "global", key, "0")
+          print(run("install", "-r", "-g", str(next(Path(app).glob("*.apk"))), timeout=150).decode())
+          shell("am", "start", "-W", "-n", package + "/com.example.MainActivity")
+          time.sleep(3)
+          capture("home")
+          try:
+              tabs = ("Home", "History", "Settings") if app == "voflow" else ("Dashboard", "Details", "Charging", "History", "Settings")
+              assert all(find(label, lambda xy: xy[1] >= 592) for label in tabs), "A compact navigation button is missing"
+              touch(find("Settings", lambda xy: xy[1] >= 592))
+              if app == "voflow":
+                  tap("Appearance")
+                  tap("AMOLED")
+                  capture("appearance")
+                  back()
+                  tap("AI & Models")
+                  # Focusing the credential field exercises resize and keyboard avoidance.
+                  for node in ui().iter("node"):
+                      if node.get("class") == "android.widget.EditText":
+                          touch(bounds(node))
+                          capture("keyboard")
+                          back()
+                          break
+                  back()
+                  tap("Diagnostics & logs")
+                  back()
+                  tap("About VoFlow", scroll=True)
+                  capture("about")
+                  back()
+              else:
+                  tap("Data & storage")
+                  tap("Backup & restore")
+                  assert find("Export backup"), "Backup page did not open"
+                  capture("backup")
+                  back()
+                  back()
+                  tap("About BattFo", scroll=True)
+                  capture("about")
+                  back()
+              capture("settings")
+              shell("wm", "size", "1000x780")
+              time.sleep(3)
+              capture("rail")
+              assert all(find(label, lambda xy: xy[2] <= 110) for label in tabs), "A wide-layout rail destination is missing"
+              print(f"{app}: compact destinations, settings routes, and wide navigation passed")
+          except Exception:
+              capture("failure")
+              raise
+          PY
+      - name: Verify compact and wide layout
+        uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: AUDIT_ADB=adb python3 -u smoke.py battfo
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: battfo-layout
+          path: battfo-*.png
