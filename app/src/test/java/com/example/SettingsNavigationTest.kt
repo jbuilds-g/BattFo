@@ -71,7 +71,10 @@ class SettingsNavigationTest {
         compose.onNodeWithText("Backup & restore").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Battery monitoring").assertIsDisplayed()
+        compose.onNodeWithText("About BattFo").performScrollTo().performClick()
         compose.onNodeWithTag("developer_card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Battery monitoring").assertIsDisplayed()
     }
 
     @Test
