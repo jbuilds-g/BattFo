@@ -2,9 +2,9 @@
   <img src="BattFo_icon.png" alt="BattFo icon" width="128" />
   <h1>BattFo</h1>
 
-[![License: AGPL v3](https://img.shields.io/badge/License-MIT-blue.svg)](https://www.gnu.org/licenses/agpl-3.0.html)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://www.gnu.org/licenses/agpl-3.0.html)
 ![Version](https://img.shields.io/github/v/release/jbuilds-g/BattFo?logo=github&label=Release&cacheSeconds=3600)
-![Platform: Android](https://img.shields.io/badge/Platform-Web%20%7C%20Extension-brightgreen)
+![Platform: Android](https://img.shields.io/badge/Platform-Android-brightgreen)
 ![downloads](https://img.shields.io/github/downloads/jbuilds-g/BattFo/total?logo=github&label=Downloads&cacheSeconds=3600)
 ![Stars](https://img.shields.io/github/stars/jbuilds-g/BattFo)
 
