@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -19,6 +18,7 @@ import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,9 +43,11 @@ internal fun <T> FloatingTabBar(
     labelFor: (T) -> String,
     iconFor: (T) -> ImageVector,
     onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showLabels: Boolean = true,
+    isAction: (T) -> Boolean = { false }
 ) {
-    BoxWithConstraints(modifier.padding(horizontal = 8.dp, vertical = 8.dp).widthIn(max = 420.dp)) {
+    BoxWithConstraints(modifier.widthIn(max = 420.dp)) {
         val colors = MaterialTheme.colorScheme
         val labelStyle = MaterialTheme.typography.labelLarge
         val iconTarget = 48.dp
@@ -53,13 +55,13 @@ internal fun <T> FloatingTabBar(
         val labelGap = 4.dp
         val buttonPadding = 12.dp
         val toolbarPadding = 4.dp
-        val gaps = destinations.lastIndex
+        val gaps = destinations.lastIndex.coerceAtLeast(1)
         val actionGap = ((maxWidth - toolbarPadding * 2 - iconTarget * destinations.size) / gaps)
             .coerceIn(0.dp, 8.dp)
         val labelWidth = rememberTextMeasurer().measure(labelFor(current), labelStyle).size.width
         val widthWithoutLabel = toolbarPadding * 2 + (iconTarget + actionGap) * gaps +
             buttonPadding * 2 + iconSize + labelGap
-        val showLabel = labelWidth <= with(LocalDensity.current) { (maxWidth - widthWithoutLabel).roundToPx() }
+        val showLabel = showLabels && labelWidth <= with(LocalDensity.current) { (maxWidth - widthWithoutLabel).roundToPx() }
         val shape = FloatingToolbarDefaults.ContainerShape
 
         HorizontalFloatingToolbar(
@@ -84,7 +86,11 @@ internal fun <T> FloatingTabBar(
                         role = Role.Tab
                         selected = active
                     }
-                    if (active && showLabel) {
+                    if (isAction(destination)) {
+                        IconButton(onClick = { onSelect(destination) }, modifier = Modifier.width(iconTarget)) {
+                            Icon(icon, contentDescription = label, modifier = Modifier.size(iconSize))
+                        }
+                    } else if (active && showLabel) {
                         FilledTonalButton(
                             onClick = { onSelect(destination) },
                             modifier = semantics,

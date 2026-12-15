@@ -1,8 +1,19 @@
 package com.example.ui.screens
 
-import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import com.example.ui.components.SettingsChoiceRow
+import com.example.ui.components.SettingsLinkRow
+import com.example.ui.components.SettingsIcon
+import com.example.ui.components.SettingsCard
+import com.example.ui.components.SettingsRow
+import com.example.ui.components.SettingsGroup
+import com.example.ui.components.AboutAppHeader
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.heightIn
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
@@ -13,26 +24,19 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Brightness4
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -40,7 +44,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Upload
@@ -48,13 +51,8 @@ import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -71,7 +69,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
@@ -79,16 +76,13 @@ import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.font.FontWeight
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -191,33 +185,24 @@ private fun SettingsIndex(settings: UserSettings, onNavigate: (SettingsPage) -> 
 
 private data class SettingsLink(val page: SettingsPage, val summary: String, val icon: ImageVector)
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SettingsLinks(
     title: String,
     vararg links: SettingsLink,
     onNavigate: (SettingsPage) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            modifier = Modifier.padding(start = 8.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            links.forEachIndexed { index, link ->
-                SegmentedListItem(
-                    onClick = { onNavigate(link.page) },
-                    shapes = ListItemDefaults.segmentedShapes(index, links.size),
-                    modifier = Modifier.fillMaxWidth(),
-                    leadingContent = { Icon(link.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                    supportingContent = { Text(link.summary) },
-                    trailingContent = { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null) }
-                ) {
-                    Text(link.page.title, style = MaterialTheme.typography.titleMedium)
+    SettingsGroup(title) {
+        val colors = MaterialTheme.colorScheme
+        links.forEachIndexed { index, link ->
+            SettingsLinkRow(
+                title = link.page.title,
+                summary = link.summary,
+                first = index == 0,
+                last = index == links.lastIndex,
+                leadingContent = {
+                    SettingsIcon(link.icon, if (index == 0) colors.primaryContainer else colors.secondaryContainer)
                 }
-            }
+            ) { onNavigate(link.page) }
         }
     }
 }
@@ -230,10 +215,9 @@ private fun MonitoringSettings(settings: UserSettings, update: (UserSettings) ->
     }
     SettingsGroup("Estimates") {
         ToggleRow("Enhanced runtime estimate", "Use recent screen-on battery drain to estimate time remaining.",
-            settings.enhancedRuntimeEstimation) { update(settings.copy(enhancedRuntimeEstimation = it)) }
-        SettingsDivider()
+            settings.enhancedRuntimeEstimation, last = false) { update(settings.copy(enhancedRuntimeEstimation = it)) }
         ValueSlider("Design capacity", settings.configuredCapacityMah.toFloat(), 1000f..8000f, 69,
-            { "${it.roundToInt()} mAh" }, "Used as a reference for battery estimates.") {
+            { "${it.roundToInt()} mAh" }, "Used as a reference for battery estimates.", first = false) {
             update(settings.copy(configuredCapacityMah = it.roundToInt()))
         }
     }
@@ -241,31 +225,40 @@ private fun MonitoringSettings(settings: UserSettings, update: (UserSettings) ->
 
 @Composable
 private fun AppearanceSettings(settings: UserSettings, update: (UserSettings) -> Unit) {
-    SettingsGroup("Theme") {
-        Column(Modifier.selectableGroup()) {
-            ThemeMode.entries.forEach { theme ->
-                ChoiceRow(themeLabel(theme), settings.themeMode == theme) { update(settings.copy(themeMode = theme)) }
+    SettingsGroup("Display mode", Modifier.selectableGroup()) {
+        ThemeMode.entries.forEachIndexed { index, theme ->
+            val icon = when (theme) {
+                ThemeMode.SYSTEM -> Icons.Default.Settings
+                ThemeMode.LIGHT -> Icons.Default.LightMode
+                ThemeMode.DARK -> Icons.Default.DarkMode
             }
+            SettingsChoiceRow(
+                title = themeLabel(theme),
+                selected = settings.themeMode == theme,
+                first = index == 0,
+                last = index == ThemeMode.entries.lastIndex,
+                leadingContent = { SettingsIcon(icon, MaterialTheme.colorScheme.tertiaryContainer) }
+            ) { update(settings.copy(themeMode = theme)) }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            SettingsDivider()
-            ToggleRow("Dynamic color", "Use colors from your Android wallpaper.", settings.useDynamicColor) {
+    }
+    SettingsGroup("Color") {
+        val supportsWallpaperColors = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        if (supportsWallpaperColors) {
+            ToggleRow("Wallpaper colors", "Use colors from your Android wallpaper.", settings.useDynamicColor, last = false) {
                 update(settings.copy(useDynamicColor = it))
             }
         }
-        SettingsDivider()
-        ToggleRow("Pure black in dark mode", "Use black surfaces when the dark theme is active.", settings.amoledMode) {
+        ToggleRow("Pure black in dark mode", "Use black surfaces when the dark theme is active.", settings.amoledMode,
+            first = !supportsWallpaperColors) {
             update(settings.copy(amoledMode = it))
         }
     }
-    SettingsGroup("Units") {
-        Column(Modifier.selectableGroup()) {
-            ChoiceRow("Celsius (°C)", settings.temperatureUnit == TemperatureUnit.CELSIUS) {
-                update(settings.copy(temperatureUnit = TemperatureUnit.CELSIUS))
-            }
-            ChoiceRow("Fahrenheit (°F)", settings.temperatureUnit == TemperatureUnit.FAHRENHEIT) {
-                update(settings.copy(temperatureUnit = TemperatureUnit.FAHRENHEIT))
-            }
+    SettingsGroup("Units", Modifier.selectableGroup()) {
+        SettingsChoiceRow("Celsius (°C)", settings.temperatureUnit == TemperatureUnit.CELSIUS, last = false) {
+            update(settings.copy(temperatureUnit = TemperatureUnit.CELSIUS))
+        }
+        SettingsChoiceRow("Fahrenheit (°F)", settings.temperatureUnit == TemperatureUnit.FAHRENHEIT, first = false) {
+            update(settings.copy(temperatureUnit = TemperatureUnit.FAHRENHEIT))
         }
     }
 }
@@ -288,12 +281,15 @@ private fun WidgetSettings(settings: UserSettings, update: (UserSettings) -> Uni
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Column(Modifier.selectableGroup()) {
-            WidgetRefreshInterval.entries.forEach { interval ->
-                ChoiceRow(widgetIntervalLabel(interval), settings.widgetRefreshInterval == interval,
-                    enabled = scheduledRefreshAvailable) {
-                    update(settings.copy(widgetRefreshInterval = interval))
-                }
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            WidgetRefreshInterval.entries.forEachIndexed { index, interval ->
+                SettingsChoiceRow(
+                    title = widgetIntervalLabel(interval),
+                    selected = settings.widgetRefreshInterval == interval,
+                    enabled = scheduledRefreshAvailable,
+                    first = index == 0,
+                    last = index == WidgetRefreshInterval.entries.lastIndex
+                ) { update(settings.copy(widgetRefreshInterval = interval)) }
             }
         }
     }
@@ -317,6 +313,7 @@ private fun AlertSettings(settings: UserSettings, update: (UserSettings) -> Unit
     val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
     SettingsGroup("Delivery") {
+        val showPermissionRequest = needsPermission && !notificationsAllowed
         ActionRow(
             "Android notifications",
             when {
@@ -325,7 +322,8 @@ private fun AlertSettings(settings: UserSettings, update: (UserSettings) -> Unit
                 !settings.backgroundMonitoringEnabled -> "Available while BattFo is open"
                 else -> "Available in the background"
             },
-            Icons.Default.Notifications
+            Icons.Default.Notifications,
+            last = !showPermissionRequest
         ) {
             val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Intent(if (channelBlocked) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -336,41 +334,40 @@ private fun AlertSettings(settings: UserSettings, update: (UserSettings) -> Unit
             }
             context.startActivity(intent)
         }
-        if (needsPermission && !notificationsAllowed) {
-            TextButton(
-                onClick = { permission.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                modifier = Modifier.padding(horizontal = 8.dp)
-            ) { Text("Allow notifications") }
+        if (showPermissionRequest) {
+            SettingsLinkRow(
+                title = "Allow notifications",
+                first = false,
+                showArrow = false,
+                leadingContent = { SettingsIcon(Icons.Default.Notifications, MaterialTheme.colorScheme.secondaryContainer) }
+            ) { permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
         }
     }
     SettingsGroup("Battery level") {
-        ToggleRow("Low battery", null, settings.lowBatteryAlertEnabled) { update(settings.copy(lowBatteryAlertEnabled = it)) }
+        ToggleRow("Low battery", null, settings.lowBatteryAlertEnabled, last = false) { update(settings.copy(lowBatteryAlertEnabled = it)) }
         if (settings.lowBatteryAlertEnabled) {
-            ValueSlider("Notify at", settings.lowBatteryThreshold.toFloat(), 5f..40f, 6, { "${it.roundToInt()}%" }) {
+            ValueSlider("Notify at", settings.lowBatteryThreshold.toFloat(), 5f..40f, 6, { "${it.roundToInt()}%" }, first = false, last = false) {
                 update(settings.copy(lowBatteryThreshold = it.roundToInt()))
             }
         }
-        SettingsDivider()
-        ToggleRow("Charge target", null, settings.fullChargeAlertEnabled) { update(settings.copy(fullChargeAlertEnabled = it)) }
+        ToggleRow("Charge target", null, settings.fullChargeAlertEnabled, first = false, last = !settings.fullChargeAlertEnabled) { update(settings.copy(fullChargeAlertEnabled = it)) }
         if (settings.fullChargeAlertEnabled) {
-            ValueSlider("Notify at", settings.fullChargeThreshold.toFloat(), 60f..100f, 7, { "${it.roundToInt()}%" }) {
+            ValueSlider("Notify at", settings.fullChargeThreshold.toFloat(), 60f..100f, 7, { "${it.roundToInt()}%" }, first = false) {
                 update(settings.copy(fullChargeThreshold = it.roundToInt()))
             }
         }
     }
     SettingsGroup("Temperature & rate") {
-        ToggleRow("High temperature", null, settings.highTempAlertEnabled) { update(settings.copy(highTempAlertEnabled = it)) }
+        ToggleRow("High temperature", null, settings.highTempAlertEnabled, last = false) { update(settings.copy(highTempAlertEnabled = it)) }
         if (settings.highTempAlertEnabled) {
             ValueSlider("Notify at", settings.highTempThresholdC, 36f..55f, 18, { value ->
                 viewTemperature(value, settings.temperatureUnit)
-            }) { update(settings.copy(highTempThresholdC = it)) }
+            }, first = false, last = false) { update(settings.copy(highTempThresholdC = it)) }
         }
-        SettingsDivider()
         ToggleRow("Slow charging", "Below 80%, alert when gain averages under 5% per hour after 15 minutes.",
-            settings.slowChargingAlertEnabled) { update(settings.copy(slowChargingAlertEnabled = it)) }
-        SettingsDivider()
+            settings.slowChargingAlertEnabled, first = false, last = false) { update(settings.copy(slowChargingAlertEnabled = it)) }
         ToggleRow("Unusual drain", "Alert when loss averages 15% per hour or more after 15 minutes unplugged.",
-            settings.unusualDrainAlertEnabled) { update(settings.copy(unusualDrainAlertEnabled = it)) }
+            settings.unusualDrainAlertEnabled, first = false) { update(settings.copy(unusualDrainAlertEnabled = it)) }
     }
 }
 
@@ -382,12 +379,11 @@ private fun DataSettings(settings: UserSettings, viewModel: BatteryViewModel, on
     var clearing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    SettingsGroup("History retention") {
-        Column(Modifier.selectableGroup()) {
-            listOf(1 to "1 day", 7 to "7 days", 30 to "30 days", -1 to "Forever").forEach { (days, label) ->
-                ChoiceRow(label, settings.dataRetentionDays == days) {
-                    viewModel.updateSettings(settings.copy(dataRetentionDays = days))
-                }
+    SettingsGroup("History retention", Modifier.selectableGroup()) {
+        val options = listOf(1 to "1 day", 7 to "7 days", 30 to "30 days", -1 to "Forever")
+        options.forEachIndexed { index, (days, label) ->
+            SettingsChoiceRow(label, settings.dataRetentionDays == days, first = index == 0, last = index == options.lastIndex) {
+                viewModel.updateSettings(settings.copy(dataRetentionDays = days))
             }
         }
     }
@@ -396,10 +392,9 @@ private fun DataSettings(settings: UserSettings, viewModel: BatteryViewModel, on
     }
     SettingsGroup("Reset") {
         ActionRow("Clear battery history", "Delete readings and charging sessions on this device.",
-            Icons.Default.Delete, enabled = !clearing) { confirmation = DataAction.CLEAR_HISTORY }
-        SettingsDivider()
+            Icons.Default.Delete, enabled = !clearing, last = false) { confirmation = DataAction.CLEAR_HISTORY }
         ActionRow("Reset settings", "Restore your preferences to their defaults.", Icons.Default.Settings,
-            enabled = !clearing) { confirmation = DataAction.RESET_SETTINGS }
+            enabled = !clearing, first = false) { confirmation = DataAction.RESET_SETTINGS }
         if (clearing) Text("Clearing history…", Modifier.padding(16.dp))
         message?.let { Text(it, Modifier.padding(16.dp)) }
     }
@@ -460,9 +455,11 @@ private fun BackupSettings(viewModel: BatteryViewModel) {
 
     when (val result = state) {
         BackupState.Idle -> Unit
-        is BackupState.Working -> SettingsGroup {
-            SettingsRow(result.label, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, trailing = { CircularProgressIndicator(Modifier.size(20.dp)) })
-        }
+        is BackupState.Working -> SettingsRow(
+            result.label,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            trailingContent = { CircularProgressIndicator(Modifier.size(20.dp)) }
+        )
         is BackupState.Message -> Surface(
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             shape = MaterialTheme.shapes.large,
@@ -509,168 +506,56 @@ private fun AboutSettings() {
         }
     }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth().onVisibilityChanged(minFractionVisible = 0.1f) {
-            if (it) hasBeenVisible = true
-        },
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer
-    ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(104.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_launcher_foreground),
+    AboutAppHeader(
+        "BattFo",
+        BuildConfig.VERSION_NAME,
+        Modifier.onVisibilityChanged(minFractionVisible = 0.1f) { if (it) hasBeenVisible = true }
+    )
+    SettingsGroup("Project") {
+        SettingsLinkRow(
+            title = "Source code",
+            summary = "View the BattFo repository on GitHub",
+            last = false,
+            leadingContent = { SettingsIcon(Icons.Default.Code) }
+        ) { open("https://github.com/jbuilds-g/BattFo") }
+        SettingsLinkRow(
+            title = githubProfile?.name ?: "JBuilds",
+            summary = "Developer · @${githubProfile?.login ?: "jbuilds-g"}",
+            first = false,
+            last = false,
+            modifier = Modifier.testTag("developer_card"),
+            leadingContent = {
+                val avatar = githubProfile?.avatar
+                if (avatar == null) {
+                    SettingsIcon(Icons.Default.Person, MaterialTheme.colorScheme.secondaryContainer)
+                } else {
+                    Image(
+                        avatar.asImageBitmap(),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(4.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "BattFo",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "Battery Monitor",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        "v${BuildConfig.VERSION_NAME}",
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(40.dp).clip(CircleShape)
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Text(
-                "Developer",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            val avatar = githubProfile?.avatar
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        onClick = { open("https://github.com/jbuilds-g") }
-                    )
-                    .testTag("developer_card"),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (avatar != null) {
-                        Image(
-                            bitmap = avatar.asImageBitmap(),
-                            contentDescription = "JBuilds GitHub profile picture",
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(CircleShape)
-                        )
-                    } else {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.size(52.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_github),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    Column(
-                        horizontalAlignment = Alignment.End
-                    ) {
-                        Text(
-                            githubProfile?.name ?: "JBuilds",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            "@${githubProfile?.login ?: "jbuilds-g"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { license = true },
-                    modifier = Modifier.weight(1f).testTag("license_button"),
-                    shape = MaterialTheme.shapes.medium
-                ) {
-                    Icon(
-                        Icons.Default.Security,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Licenses")
-                }
-
-                OutlinedButton(
-                    onClick = { open("https://github.com/jbuilds-g/BattFo") },
-                    modifier = Modifier.weight(1f),
-                    shape = MaterialTheme.shapes.medium
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_github),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("View Source", maxLines = 1)
-                }
-            }
-        }
+        ) { open("https://github.com/jbuilds-g") }
+        SettingsLinkRow(
+            title = "Licenses & credits",
+            summary = "Open-source licenses and credits",
+            first = false,
+            modifier = Modifier.testTag("license_button"),
+            leadingContent = { SettingsIcon(Icons.Default.Description, MaterialTheme.colorScheme.tertiaryContainer) }
+        ) { license = true }
     }
     if (license) {
         AlertDialog(
             onDismissRequest = { license = false },
-            title = { Text("Licenses") },
+            title = { Text("Licenses & credits") },
             text = {
                 val fontLicense = remember(context) {
                     context.resources.openRawResource(R.raw.google_sans_flex_license).bufferedReader().use { it.readText() }
                 }
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(licenseText, style = MaterialTheme.typography.bodySmall)
@@ -681,29 +566,6 @@ private fun AboutSettings() {
         )
     }
 }
-
-@Composable
-private fun SettingsGroup(title: String? = null, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (title != null) {
-            Text(title, Modifier.padding(start = 8.dp).semantics { heading() }, color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.titleSmall)
-        }
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerLow
-        ) {
-            Column { content() }
-        }
-    }
-}
-
-@Composable
-private fun SettingsDivider() = HorizontalDivider(
-    thickness = 2.dp,
-    color = MaterialTheme.colorScheme.background
-)
 
 @Composable
 private fun DestinationRow(
@@ -717,18 +579,37 @@ private fun DestinationRow(
 private fun ActionRow(
     label: String,
     description: String?,
-    icon: ImageVector? = null,
+    icon: ImageVector,
     enabled: Boolean = true,
+    first: Boolean = true,
+    last: Boolean = true,
     onClick: () -> Unit
-) {
-    SettingsRow(label, description, icon, Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) })
-}
+) = SettingsLinkRow(
+    title = label,
+    summary = description,
+    enabled = enabled,
+    first = first,
+    last = last,
+    leadingContent = { SettingsIcon(icon) },
+    onClick = onClick
+)
 
 @Composable
-private fun ToggleRow(label: String, description: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    SettingsRow(label, description, modifier = Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange),
-        trailing = {
+private fun ToggleRow(
+    label: String,
+    description: String?,
+    checked: Boolean,
+    first: Boolean = true,
+    last: Boolean = true,
+    onChange: (Boolean) -> Unit
+) {
+    SettingsRow(
+        title = label,
+        summary = description,
+        first = first,
+        last = last,
+        modifier = Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        trailingContent = {
             Switch(checked, onCheckedChange = null, thumbContent = {
                 Icon(
                     if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
@@ -736,35 +617,7 @@ private fun ToggleRow(label: String, description: String?, checked: Boolean, onC
                     modifier = Modifier.size(SwitchDefaults.IconSize)
                 )
             })
-        })
-}
-
-@Composable
-private fun ChoiceRow(label: String, selected: Boolean, enabled: Boolean = true, onSelect: () -> Unit) {
-    SettingsRow(
-        label,
-        modifier = Modifier.selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
-        labelColor = if (enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-        trailing = { RadioButton(selected, onClick = null, enabled = enabled) }
-    )
-}
-
-@Composable
-private fun SettingsRow(
-    label: String,
-    description: String? = null,
-    icon: ImageVector? = null,
-    modifier: Modifier = Modifier,
-    labelColor: Color = Color.Unspecified,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    ListItem(
-        headlineContent = { Text(label, color = labelColor) },
-        supportingContent = description?.let { { Text(it) } },
-        leadingContent = icon?.let { { Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.primary) } },
-        trailingContent = trailing,
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = modifier.fillMaxWidth()
+        }
     )
 }
 
@@ -776,20 +629,24 @@ private fun ValueSlider(
     steps: Int,
     format: (Float) -> String,
     description: String? = null,
+    first: Boolean = true,
+    last: Boolean = true,
     onCommit: (Float) -> Unit
 ) {
     var draft by remember(value) { mutableStateOf(value.coerceIn(range)) }
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text("$label · ${format(draft)}", style = MaterialTheme.typography.titleSmall)
-        description?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        Slider(
-            value = draft,
-            onValueChange = { draft = it },
-            modifier = Modifier.semantics { contentDescription = label },
-            valueRange = range,
-            steps = steps,
-            onValueChangeFinished = { onCommit(draft) }
-        )
+    SettingsCard(first = first, last = last) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("$label · ${format(draft)}", style = MaterialTheme.typography.titleMedium)
+            description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            Slider(
+                value = draft,
+                onValueChange = { draft = it },
+                modifier = Modifier.semantics { contentDescription = label },
+                valueRange = range,
+                steps = steps,
+                onValueChangeFinished = { onCommit(draft) }
+            )
+        }
     }
 }
 

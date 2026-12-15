@@ -129,7 +129,7 @@ fun BattFoApp(
 
         Scaffold(
             modifier = Modifier.padding(start = if (useRail) railWidth else 0.dp),
-            containerColor = if (inSettingsPage) MaterialTheme.colorScheme.background else Color.Transparent,
+            containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,
             topBar = {
                 if (inSettings) {
@@ -138,14 +138,15 @@ fun BattFoApp(
                         else currentDestination = BattFoDestination.DASHBOARD
                     })
                 } else {
-                    AppTopBar("BattFo", R.drawable.ic_app_logo)
+                    AppTopBar("BattFo")
                 }
             },
             bottomBar = {
                 if (!inSettingsPage && !useRail && !keyboardVisible) {
                     Box(
                         modifier = Modifier.fillMaxWidth().navigationBarsPadding()
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                            .padding(8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         FloatingTabBar(

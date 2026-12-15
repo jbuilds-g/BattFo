@@ -100,7 +100,15 @@ internal fun battFoColors(context: android.content.Context, darkTheme: Boolean, 
     return if (amoledMode && darkTheme) {
         colorScheme.copy(
             background = Color.Black,
-            surface = Color.Black
+            surface = Color.Black,
+            surfaceVariant = Color(0xFF121212),
+            surfaceDim = Color.Black,
+            surfaceBright = Color(0xFF1A1A1A),
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF080808),
+            surfaceContainer = Color(0xFF101010),
+            surfaceContainerHigh = Color(0xFF161616),
+            surfaceContainerHighest = Color(0xFF1E1E1E)
         )
     } else {
         colorScheme
