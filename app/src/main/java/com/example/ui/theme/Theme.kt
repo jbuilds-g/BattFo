@@ -1,8 +1,15 @@
 package com.example.ui.theme
 
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.background
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -56,6 +63,7 @@ private val LightColorScheme = lightColorScheme(
     outline = OutlineLight
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BattFoTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -71,7 +79,8 @@ fun BattFoTheme(
 
     val finalColorScheme = battFoColors(LocalContext.current, darkTheme, dynamicColor, amoledMode)
 
-    MaterialTheme(
+    MaterialExpressiveTheme(
+        motionScheme = MotionScheme.expressive(),
         colorScheme = finalColorScheme,
         typography = Typography,
         shapes = BattFoShapes,
@@ -91,9 +100,32 @@ internal fun battFoColors(context: android.content.Context, darkTheme: Boolean, 
     return if (amoledMode && darkTheme) {
         colorScheme.copy(
             background = Color.Black,
-            surface = Color.Black
+            surface = Color.Black,
+            surfaceVariant = Color(0xFF121212),
+            surfaceDim = Color.Black,
+            surfaceBright = Color(0xFF1A1A1A),
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF080808),
+            surfaceContainer = Color(0xFF101010),
+            surfaceContainerHigh = Color(0xFF161616),
+            surfaceContainerHighest = Color(0xFF1E1E1E)
         )
     } else {
         colorScheme
     }
+}
+
+@Composable
+internal fun Modifier.screenBackground(): Modifier {
+    val colors = MaterialTheme.colorScheme
+    if (colors.background == Color.Black) return background(Color.Black)
+    return background(
+        brush = Brush.verticalGradient(
+            listOf(
+                colors.background,
+                colors.surfaceContainer,
+                colors.primary.copy(alpha = 0.1f).compositeOver(colors.background)
+            )
+        )
+    )
 }
